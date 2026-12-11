@@ -296,7 +296,7 @@ struct VectorizerHeroGraphic: View {
     var size: CGFloat = 120
 
     var body: some View {
-        Canvas { ctx, s in
+        Canvas(rendersAsynchronously: true) { ctx, s in
             let w = s.width
             let h = s.height
 
