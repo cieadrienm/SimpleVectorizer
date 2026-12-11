@@ -138,4 +138,65 @@ struct SimpleVectorizerAppTests {
             Issue.record("Expected splitPath to succeed")
         }
     }
+
+    @Test("VectorRenderCache safely ignores non-finite coordinates and supports thick strokes > 16px")
+    func testVectorRenderCacheNaNSafetyAndThickBands() {
+        let badPath = VectorPath(
+            id: 1,
+            penIndex: 0,
+            points: [VectorPoint(x: .nan, y: 10), VectorPoint(x: .infinity, y: 20)],
+            strokeRadiusPx: 2.0
+        )
+        let thickPath = VectorPath(
+            id: 2,
+            penIndex: 0,
+            points: [VectorPoint(x: 10, y: 10), VectorPoint(x: 100, y: 100)],
+            strokeRadiusPx: 30.0
+        )
+        let layer = PenLayer(index: 0, paths: [badPath, thickPath])
+        let transform = PageTransform(imageWidth: 200, imageHeight: 200, params: VectorizerParams())
+        let res = VectorizationResult(layers: [layer], pageTransform: transform, metrics: PlotterMetrics(), svgPreview: "", svgAxiDraw: "")
+        let cache = VectorRenderCache.build(from: res)
+        #expect(cache.layers.count == 1)
+        let maxBandRadius = cache.layers[0].widthBands.map(\.radiusPx).max() ?? 0
+        #expect(maxBandRadius >= 29.0)
+    }
+
+    @Test("Undo and redo stacks remain bounded at 40 entries and AxiDraw stopPlot cancels cleanly without overwriting progress")
+    @MainActor
+    func testUndoRedoCapAndAxiDrawCancelRace() async throws {
+        let vec = VectorizerController(startServices: false)
+        vec.loadPreset(.portrait, runSynchronously: true)
+        guard let initialResult = vec.result else {
+            Issue.record("Expected initial result")
+            return
+        }
+
+        // Push 50 undo snapshots and undo all -> redoStack must stay capped at <= 40
+        for _ in 0..<50 {
+            vec.recordUndoSnapshot()
+        }
+        #expect(vec.undoStack.count <= 40)
+        // Undo 40 times, then record a few more and check cap holds in both directions
+        for _ in 0..<40 {
+            vec.undo()
+        }
+        #expect(vec.redoStack.count <= 40)
+        for _ in 0..<40 {
+            vec.redo()
+        }
+        #expect(vec.undoStack.count <= 40)
+
+        // AxiDraw simulator mid-plot stop must keep progressFraction == 0 and idle state after awaiting sleep
+        let plotter = AxiDrawPlotterController()
+        plotter.selectedPortPath = AxiDrawPortDevice.simulatorPath
+        plotter.config.simulationSpeedMultiplier = 1.0
+        plotter.startPlot(result: initialResult)
+        try await Task.sleep(for: .milliseconds(30))
+        plotter.stopPlot()
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(plotter.runState == .idle)
+        #expect(plotter.progressFraction == 0.0)
+        #expect(!plotter.isPenDown)
+    }
 }

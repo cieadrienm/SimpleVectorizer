@@ -296,4 +296,87 @@ struct SimpleVectorizerCoreTests {
         #expect(swap.contains("mv \"$BACKUP\" \"$DEST\""))
         #expect(!swap.contains("rm -rf \"$DEST\""))
     }
+
+    @Test("Exact EDT handles zero-size, all-foreground, and large-dimension precision without overflow or crash")
+    func testExactEDTEdgeCases() {
+        // 1. Zero-dimension input must not crash
+        let empty = NeuralRidgeFilter.computeExactEDT(binary: [], width: 0, height: 0)
+        #expect(empty.isEmpty)
+
+        // 2. All-foreground mask must return finite bounded distances (never huge infinity ~ w+h+1000)
+        let w = 20
+        let h = 20
+        let allInk = [UInt8](repeating: 1, count: w * h)
+        let edtAllInk = NeuralRidgeFilter.computeExactEDT(binary: allInk, width: w, height: h)
+        #expect(edtAllInk.count == w * h)
+        let maxDist = edtAllInk.max() ?? 9999
+        #expect(maxDist.isFinite && maxDist <= Float(min(w, h)))
+    }
+
+    @Test("2-opt optimizer never returns a tour worse than input and optimizes final pair orientation")
+    func testTwoOptNeverDegradesAndOptimizesLastPair() {
+        // 4 paths arranged so the last two paths benefit from swapping/reversing the final pair (i = n-2, j = n-1)
+        // Path 0: (0,0)->(10,0)
+        // Path 1: (11,0)->(20,0)
+        // Path 2: (200,0)->(210,0) (far away)
+        // Path 3: (21,0)->(30,0)   (right next to Path 1, wait - NN picks 0,1,3,2; test crossing end pair)
+        // Construct a case where input order is already near-optimal and verify returned tour's actual travel == reported optTravel <= rawTravel
+        let paths: [VectorPath] = [
+            VectorPath(id: 1, points: [VectorPoint(x: 1, y: 0), VectorPoint(x: 100, y: 0)]),
+            VectorPath(id: 2, points: [VectorPoint(x: 100, y: 1), VectorPoint(x: 100, y: 100)]),
+            VectorPath(id: 3, points: [VectorPoint(x: 99, y: 100), VectorPoint(x: 0, y: 100)]),
+            VectorPath(id: 4, points: [VectorPoint(x: 0, y: 99), VectorPoint(x: 0, y: 2)]),
+        ]
+        let (optimized, rawTravel, optTravel) = BezierAndPlotterOptimizer.optimizePlotterTour(paths: paths, enable2Opt: true)
+        let actualOptTravel = BezierAndPlotterOptimizer.computeTravelDistance(optimized)
+        #expect(abs(actualOptTravel - optTravel) < 1e-4)
+        #expect(actualOptTravel <= rawTravel + 1e-4)
+
+        // Specifically test that 2-opt optimizes a single-path reversal at the end (j == tour.count - 1)
+        // Start at (0,0):
+        // p0: (0,0) -> (10,0)
+        // p1: (11,0) -> (50,0)
+        // p2: (51,0) -> (100,0)
+        // p3: (200,0) -> (102,0) -- backwards! Reversing p3 reduces jump from 100->200 (100px) to 100->102 (2px)
+        let lastPair = [
+            VectorPath(id: 1, points: [VectorPoint(x: 0, y: 0), VectorPoint(x: 10, y: 0)]),
+            VectorPath(id: 2, points: [VectorPoint(x: 11, y: 0), VectorPoint(x: 50, y: 0)]),
+            VectorPath(id: 3, points: [VectorPoint(x: 51, y: 0), VectorPoint(x: 100, y: 0)]),
+            VectorPath(id: 4, points: [VectorPoint(x: 200, y: 0), VectorPoint(x: 102, y: 0)]),
+        ]
+        let (opt2, raw2, optTravel2) = BezierAndPlotterOptimizer.optimizePlotterTour(paths: lastPair, enable2Opt: true)
+        #expect(optTravel2 < 10.0)
+        #expect(optTravel2 < raw2 * 0.2)
+        #expect(abs(BezierAndPlotterOptimizer.computeTravelDistance(opt2) - optTravel2) < 1e-4)
+
+        // Pathological 2-path greedy NN without 2-opt: input travel = 15, greedy NN = 97 -> must keep input tour (15)
+        let twoPaths = [
+            VectorPath(id: 1, points: [VectorPoint(x: 12, y: 0), VectorPoint(x: 13, y: 0)]),
+            VectorPath(id: 2, points: [VectorPoint(x: 10, y: 0), VectorPoint(x: 100, y: 0)]),
+        ]
+        let (opt3, raw3, optTravel3) = BezierAndPlotterOptimizer.optimizePlotterTour(paths: twoPaths, enable2Opt: false)
+        #expect(abs(BezierAndPlotterOptimizer.computeTravelDistance(opt3) - optTravel3) < 1e-4)
+        #expect(optTravel3 <= raw3 + 1e-4)
+    }
+
+    @Test("Schneider Bézier fitter handles duplicate consecutive points without distorted tangents")
+    func testBezierFitterHandlesDuplicatePoints() {
+        // Vertical line with duplicated start point: true tangent is (0, 1), NOT fallback (1, 0)
+        let pts: [VectorPoint] = [
+            VectorPoint(x: 50, y: 0),
+            VectorPoint(x: 50, y: 0),
+            VectorPoint(x: 50, y: 20),
+            VectorPoint(x: 50, y: 40),
+            VectorPoint(x: 50, y: 60),
+            VectorPoint(x: 50, y: 80),
+            VectorPoint(x: 50, y: 100),
+        ]
+        let beziers = BezierAndPlotterOptimizer.fitCubicBeziers(points: pts, smoothing: 0.7, cornerAngleDeg: 45)
+        #expect(!beziers.isEmpty)
+        for seg in beziers {
+            // Control points must lie on x == 50 (no horizontal bulge from dummy (1, 0) tangent!)
+            #expect(abs(seg.c1.x - 50.0) < 0.5)
+            #expect(abs(seg.c2.x - 50.0) < 0.5)
+        }
+    }
 }

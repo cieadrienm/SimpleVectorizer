@@ -245,13 +245,15 @@ struct AboutSheet: View {
                             copiedVersion = true
                         } label: {
                             Text(copiedVersion ? L("copié", "copied") : AppVersion.current.shortLabel)
-                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                .font(.system(size: 11, weight: .semibold, design: .monospaced).monospacedDigit())
                                 .foregroundStyle(Theme.background.swiftUI)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
                                 .background(Capsule().fill(Theme.accent.swiftUI))
                         }
                         .buttonStyle(.plain)
+                        .help(L("Copier la version dans le presse-papiers", "Copy version to clipboard"))
+                        .accessibilityLabel(L("Copier la version \(AppVersion.current.shortLabel)", "Copy version \(AppVersion.current.shortLabel)"))
                         if !AppVersion.current.buildDateLabel.isEmpty {
                             Text(AppVersion.current.buildDateLabel)
                                 .font(.system(size: 11, weight: .medium, design: .monospaced))
@@ -798,7 +800,7 @@ struct PreferencesView: View {
                 HStack(spacing: 6) {
                     TextField("9140", text: $oscPortText)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(.system(size: 12, design: .monospaced).monospacedDigit())
                         .foregroundStyle(Theme.text.swiftUI)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
@@ -812,7 +814,7 @@ struct PreferencesView: View {
                 HStack(spacing: 6) {
                     TextField("17940", text: $httpPortText)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(.system(size: 12, design: .monospaced).monospacedDigit())
                         .foregroundStyle(Theme.text.swiftUI)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
@@ -881,7 +883,7 @@ struct UpdateSheet: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Theme.text.swiftUI)
                     Text(L("Version installée : v\(updater.currentVersion) (build \(updater.currentBuild))", "Installed version: v\(updater.currentVersion) (build \(updater.currentBuild))"))
-                        .font(.system(size: 11.5, design: .monospaced))
+                        .font(.system(size: 11.5, design: .monospaced).monospacedDigit())
                         .foregroundStyle(Theme.textDim.swiftUI)
                 }
                 Spacer()

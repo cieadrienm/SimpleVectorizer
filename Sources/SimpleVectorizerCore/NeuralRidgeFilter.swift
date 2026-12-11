@@ -341,17 +341,40 @@ public enum NeuralRidgeFilter {
 
     /// Computes exact Euclidean distance from each foreground (`binary[i] != 0`) pixel to the nearest background (`binary[i] == 0`) pixel in `O(W * H)` time.
     public static func computeExactEDT(binary: [UInt8], width: Int, height: Int) -> [Float] {
-        let inf = Float(width + height + 1000) * Float(width + height + 1000)
-        var f = [Float](repeating: 0, count: width * height)
-        for i in 0..<(width * height) {
+        guard width > 0, height > 0, binary.count == width * height else { return [] }
+
+        let n = width * height
+        var hasBackground = false
+        for i in 0..<n where binary[i] == 0 {
+            hasBackground = true
+            break
+        }
+        // All-foreground mask: distance to nearest image boundary (finite and bounded, never inf)
+        if !hasBackground {
+            var out = [Float](repeating: 0, count: n)
+            for y in 0..<height {
+                let dy = min(y + 1, height - y)
+                let rowOff = y * width
+                for x in 0..<width {
+                    let dx = min(x + 1, width - x)
+                    out[rowOff + x] = Float(min(dx, dy))
+                }
+            }
+            return out
+        }
+
+        // Use Double internally to avoid Float32 ULP cancellation on large images (e.g. 2400×2400)
+        let inf = Double(width + height + 1000) * Double(width + height + 1000)
+        var f = [Double](repeating: 0, count: n)
+        for i in 0..<n {
             f[i] = binary[i] != 0 ? inf : 0
         }
 
         // Pass 1: 1D squared distance along columns
-        var colIn = [Float](repeating: 0, count: height)
-        var colOut = [Float](repeating: 0, count: height)
+        var colIn = [Double](repeating: 0, count: height)
+        var colOut = [Double](repeating: 0, count: height)
         var v = [Int](repeating: 0, count: height)
-        var z = [Float](repeating: 0, count: height + 1)
+        var z = [Double](repeating: 0, count: height + 1)
 
         for x in 0..<width {
             for y in 0..<height {
@@ -364,10 +387,11 @@ public enum NeuralRidgeFilter {
         }
 
         // Pass 2: 1D squared distance along rows + square root
-        var rowIn = [Float](repeating: 0, count: width)
-        var rowOut = [Float](repeating: 0, count: width)
+        var rowIn = [Double](repeating: 0, count: width)
+        var rowOut = [Double](repeating: 0, count: width)
         var vr = [Int](repeating: 0, count: width)
-        var zr = [Float](repeating: 0, count: width + 1)
+        var zr = [Double](repeating: 0, count: width + 1)
+        var result = [Float](repeating: 0, count: n)
 
         for y in 0..<height {
             let rowOff = y * width
@@ -376,33 +400,38 @@ public enum NeuralRidgeFilter {
             }
             edt1D(rowIn, n: width, output: &rowOut, v: &vr, z: &zr)
             for x in 0..<width {
-                f[rowOff + x] = rowOut[x].squareRoot()
+                result[rowOff + x] = Float(max(0.0, rowOut[x]).squareRoot())
             }
         }
 
-        return f
+        return result
     }
 
     private static func edt1D(
-        _ f: [Float],
+        _ f: [Double],
         n: Int,
-        output: inout [Float],
+        output: inout [Double],
         v: inout [Int],
-        z: inout [Float]
+        z: inout [Double]
     ) {
+        guard n > 0 else { return }
+        if n == 1 {
+            output[0] = f[0]
+            return
+        }
         var k = 0
         v[0] = 0
         z[0] = -.greatestFiniteMagnitude
         z[1] = .greatestFiniteMagnitude
 
         for q in 1..<n {
-            let fq = f[q] + Float(q * q)
-            var s: Float = 0
+            let fq = f[q] + Double(q * q)
+            var s = 0.0
             while true {
                 let vk = v[k]
-                let fvk = f[vk] + Float(vk * vk)
-                s = (fq - fvk) / Float(2 * q - 2 * vk)
-                if s > z[k] { break }
+                let fvk = f[vk] + Double(vk * vk)
+                s = (fq - fvk) / Double(2 * q - 2 * vk)
+                if s > z[k] || k == 0 { break }
                 k -= 1
             }
             k += 1
@@ -413,10 +442,10 @@ public enum NeuralRidgeFilter {
 
         k = 0
         for q in 0..<n {
-            while z[k + 1] < Float(q) {
+            while z[k + 1] < Double(q) {
                 k += 1
             }
-            let dx = Float(q - v[k])
+            let dx = Double(q - v[k])
             output[q] = dx * dx + f[v[k]]
         }
     }

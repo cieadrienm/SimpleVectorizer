@@ -142,7 +142,18 @@ public enum BezierAndPlotterOptimizer {
     ) -> [CubicBezierSegment] {
         guard points.count >= 2, smoothing > 0.02 else { return [] }
 
-        let subpaths = splitAtCorners(points, cornerAngleDeg: cornerAngleDeg)
+        // Deduplicate near-identical consecutive points so start/end tangents are never degenerate
+        var cleaned: [VectorPoint] = []
+        cleaned.reserveCapacity(points.count)
+        for pt in points where pt.x.isFinite && pt.y.isFinite {
+            if let prev = cleaned.last, prev.distanceSquared(to: pt) < 1e-10 {
+                continue
+            }
+            cleaned.append(pt)
+        }
+        guard cleaned.count >= 2 else { return [] }
+
+        let subpaths = splitAtCorners(cleaned, cornerAngleDeg: cornerAngleDeg)
         var allBeziers: [CubicBezierSegment] = []
         let alpha = max(0.0, min(1.0, smoothing))
         // Maximum allowed fitting error in pixels (scales with smoothing slider)
@@ -816,16 +827,16 @@ public enum BezierAndPlotterOptimizer {
 
         var tour = orderedIndices.map { working[$0] }
 
-        // Step 2: 2-Opt local search pass (untangles crossing rapid pen-up travels)
-        if enable2Opt && tour.count >= 4 {
+        // Step 2: 2-Opt local search pass (untangles crossing rapid pen-up travels & optimizes path orientations including final pair)
+        if enable2Opt && tour.count >= 2 {
             let maxWindow = min(tour.count, 140)
-            let maxPasses = tour.count <= 400 ? 3 : 1
+            let maxPasses = tour.count <= 400 ? 4 : 1
             for _ in 0..<maxPasses {
                 var improved = false
-                for i in 0..<(tour.count - 2) {
+                for i in 0..<tour.count {
                     let prevEnd = (i == 0) ? origin : tour[i - 1].endPoint
                     let jLimit = min(tour.count - 1, i + maxWindow)
-                    for j in (i + 1)...jLimit {
+                    for j in i...jLimit {
                         let nextStart: VectorPoint? = (j + 1 < tour.count) ? tour[j + 1].startPoint : nil
 
                         // Current edges: prevEnd -> tour[i].start AND tour[j].end -> nextStart
@@ -857,7 +868,11 @@ public enum BezierAndPlotterOptimizer {
         }
 
         let optTravel = computeTravelDistance(tour)
-        return (tour, rawTravel, min(rawTravel, optTravel))
+        if optTravel > rawTravel {
+            // Never return a worse tour than the input order (e.g., pathological greedy NN without 2-opt)
+            return (paths, rawTravel, rawTravel)
+        }
+        return (tour, rawTravel, optTravel)
     }
 
     public static func computeTravelDistance(_ paths: [VectorPath]) -> Double {

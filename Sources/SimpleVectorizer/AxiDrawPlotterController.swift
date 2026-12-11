@@ -52,13 +52,22 @@ final class AxiDrawPlotterController {
     // Integer step position accumulator (at 80 steps/mm) to prevent any sub-step rounding drift
     private var currentStepsX: Int = 0
     private var currentStepsY: Int = 0
-    private var transport: EBBSerialTransport? = nil
-    private var plotTask: Task<Void, Never>? = nil
+    @ObservationIgnored private nonisolated(unsafe) var transport: EBBSerialTransport? = nil
+    @ObservationIgnored private nonisolated(unsafe) var plotTask: Task<Void, Never>? = nil
     private var pauseRequested: Bool = false
     private var stopRequested: Bool = false
 
     init() {
         refreshPorts()
+    }
+
+    deinit {
+        plotTask?.cancel()
+        if let t = transport, t.isOpen {
+            try? t.sendCommand("ES")
+            try? t.sendCommand("SP,1,150")
+            t.close()
+        }
     }
 
     var selectedDevice: AxiDrawPortDevice {
@@ -241,12 +250,13 @@ final class AxiDrawPlotterController {
     }
 
     func stopPlot() {
+        let wasActive = runState.isBusy || runState.isPaused || isPenDown || plotTask != nil
         stopRequested = true
         pauseRequested = false
         plotTask?.cancel()
         plotTask = nil
         activeCompiledJob = nil
-        if let t = transport, t.isOpen {
+        if wasActive, let t = transport, t.isOpen {
             try? t.sendCommand("ES")
             try? t.sendCommand("SP,1,\(config.penDelayMs)")
         }
@@ -260,7 +270,17 @@ final class AxiDrawPlotterController {
         } else {
             runState = .idle
         }
-        statusLog = L("Tracé arrêté (stylo levé)", "Plot stopped (pen up)")
+        if wasActive {
+            statusLog = L("Tracé arrêté (stylo levé)", "Plot stopped (pen up)")
+        }
+    }
+
+    private func liftPenSafelyOnError(transport t: EBBSerialTransport) {
+        if isPenDown {
+            try? t.sendCommand("SP,1,\(config.penDelayMs)", timeoutMs: 800)
+            isPenDown = false
+        }
+        activePathID = nil
     }
 
     private var activeCompiledJob: AxiDrawCompiledJob? = nil
@@ -324,7 +344,11 @@ final class AxiDrawPlotterController {
                         self.isPenDown = down
                         let sleepMs = isSim ? max(8, Int(Double(delayMs) / simAccel)) : delayMs
                         try? await Task.sleep(for: .milliseconds(sleepMs))
+                        if Task.isCancelled || self.stopRequested {
+                            return
+                        }
                     } catch {
+                        self.liftPenSafelyOnError(transport: t)
                         self.runState = .error(error.localizedDescription)
                         self.statusLog = error.localizedDescription
                         return
@@ -343,6 +367,7 @@ final class AxiDrawPlotterController {
                         do {
                             try t.sendCommand("XM,\(durationMs),\(dxSteps),\(dySteps)", timeoutMs: durationMs + 2500)
                         } catch {
+                            self.liftPenSafelyOnError(transport: t)
                             self.runState = .error(error.localizedDescription)
                             self.statusLog = error.localizedDescription
                             return
@@ -358,9 +383,15 @@ final class AxiDrawPlotterController {
                     let sleepMs = isSim ? max(2, Int(Double(durationMs) / simAccel)) : min(durationMs, 40)
                     if sleepMs >= 2 {
                         try? await Task.sleep(for: .milliseconds(sleepMs))
+                        if Task.isCancelled || self.stopRequested {
+                            return
+                        }
                     }
                 }
 
+                if Task.isCancelled || self.stopRequested {
+                    return
+                }
                 idx += 1
                 self.completedStepCount = idx
                 self.progressFraction = Double(idx) / Double(max(1, job.steps.count))

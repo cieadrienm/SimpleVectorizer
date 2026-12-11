@@ -151,6 +151,7 @@ public struct AxiDrawCompiledJob: Sendable {
             if p.y > maxY { maxY = p.y }
         }
 
+        let clampedDelayMs = max(0, min(5000, config.penDelayMs))
         let activeLayers = result.layers.filter { layer in
             guard layer.visible, !layer.paths.isEmpty else { return false }
             if let only = onlyPenIndex { return layer.index == only }
@@ -160,7 +161,7 @@ public struct AxiDrawCompiledJob: Sendable {
         for (layerOffset, layer) in activeLayers.enumerated() {
             if layerOffset > 0 && config.pauseBetweenPenLayers {
                 if penIsDown {
-                    steps.append(.setPen(down: false, delayMs: config.penDelayMs))
+                    steps.append(.setPen(down: false, delayMs: clampedDelayMs))
                     penIsDown = false
                 }
                 if currentPos.distance(to: .zero) > 0.05 {
@@ -182,7 +183,7 @@ public struct AxiDrawCompiledJob: Sendable {
                 let gap = currentPos.distance(to: startMM)
                 if gap > 0.08 {
                     if penIsDown {
-                        steps.append(.setPen(down: false, delayMs: config.penDelayMs))
+                        steps.append(.setPen(down: false, delayMs: clampedDelayMs))
                         penIsDown = false
                     }
                     totalTravel += gap
@@ -192,7 +193,7 @@ public struct AxiDrawCompiledJob: Sendable {
 
                 // Lower pen if raised
                 if !penIsDown {
-                    steps.append(.setPen(down: true, delayMs: config.penDelayMs))
+                    steps.append(.setPen(down: true, delayMs: clampedDelayMs))
                     penIsDown = true
                 }
 
@@ -211,7 +212,7 @@ public struct AxiDrawCompiledJob: Sendable {
 
         // Lift pen and return to (0, 0) at end of job
         if penIsDown {
-            steps.append(.setPen(down: false, delayMs: config.penDelayMs))
+            steps.append(.setPen(down: false, delayMs: clampedDelayMs))
         }
         if currentPos.distance(to: .zero) > 0.05 {
             totalTravel += currentPos.distance(to: .zero)
@@ -422,11 +423,22 @@ public final class EBBSerialTransport: @unchecked Sendable {
         }
         let line = command.hasSuffix("\r") ? command : (command + "\r")
         let bytes = Array(line.utf8)
-        let written = bytes.withUnsafeBufferPointer { buf -> Int in
-            guard let base = buf.baseAddress else { return -1 }
-            return Darwin.write(fd, base, buf.count)
+        let writeOK = bytes.withUnsafeBufferPointer { buf -> Bool in
+            guard let base = buf.baseAddress else { return false }
+            var totalWritten = 0
+            while totalWritten < buf.count {
+                let w = Darwin.write(fd, base.advanced(by: totalWritten), buf.count - totalWritten)
+                if w > 0 {
+                    totalWritten += w
+                } else if w < 0 && errno == EINTR {
+                    continue
+                } else {
+                    return false
+                }
+            }
+            return true
         }
-        guard written == bytes.count else {
+        guard writeOK else {
             throw NSError(
                 domain: "EBBSerialTransport",
                 code: Int(errno),

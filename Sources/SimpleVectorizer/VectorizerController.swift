@@ -89,7 +89,13 @@ struct VectorRenderCache: Sendable {
                 var maxY = -CGFloat.greatestFiniteMagnitude
 
                 @inline(__always)
+                func isFinitePt(_ p: VectorPoint) -> Bool {
+                    p.x.isFinite && p.y.isFinite
+                }
+
+                @inline(__always)
                 func includePt(_ p: CGPoint) {
+                    guard p.x.isFinite, p.y.isFinite else { return }
                     if p.x < minX { minX = p.x }
                     if p.y < minY { minY = p.y }
                     if p.x > maxX { maxX = p.x }
@@ -97,14 +103,22 @@ struct VectorRenderCache: Sendable {
                 }
 
                 if !vp.beziers.isEmpty {
-                    let p0 = CGPoint(x: vp.beziers[0].p0.x, y: vp.beziers[0].p0.y)
-                    singlePath.move(to: p0)
-                    includePt(p0)
+                    var prevBezEnd: VectorPoint? = nil
+                    var started = false
                     for seg in vp.beziers {
+                        guard isFinitePt(seg.p0), isFinitePt(seg.c1), isFinitePt(seg.c2), isFinitePt(seg.p3) else { continue }
                         let s0 = CGPoint(x: seg.p0.x, y: seg.p0.y)
                         let c1 = CGPoint(x: seg.c1.x, y: seg.c1.y)
                         let c2 = CGPoint(x: seg.c2.x, y: seg.c2.y)
                         let p3 = CGPoint(x: seg.p3.x, y: seg.p3.y)
+                        if !started {
+                            singlePath.move(to: s0)
+                            includePt(s0)
+                            started = true
+                        } else if let prev = prevBezEnd, prev.distance(to: seg.p0) > 0.5 {
+                            singlePath.move(to: s0)
+                            includePt(s0)
+                        }
                         singlePath.addCurve(to: p3, control1: c1, control2: c2)
                         includePt(c1)
                         includePt(c2)
@@ -113,24 +127,29 @@ struct VectorRenderCache: Sendable {
                         singleHandles.addLine(to: c1)
                         singleHandles.move(to: p3)
                         singleHandles.addLine(to: c2)
+                        prevBezEnd = seg.p3
                     }
-                    if vp.isClosed { singlePath.closeSubpath() }
+                    if started && vp.isClosed { singlePath.closeSubpath() }
                 } else if vp.points.count >= 2 {
-                    let p0 = CGPoint(x: vp.points[0].x, y: vp.points[0].y)
-                    singlePath.move(to: p0)
-                    includePt(p0)
-                    for i in 1..<vp.points.count {
-                        let pi = CGPoint(x: vp.points[i].x, y: vp.points[i].y)
-                        singlePath.addLine(to: pi)
+                    var started = false
+                    for pt in vp.points where isFinitePt(pt) {
+                        let pi = CGPoint(x: pt.x, y: pt.y)
+                        if !started {
+                            singlePath.move(to: pi)
+                            started = true
+                        } else {
+                            singlePath.addLine(to: pi)
+                        }
                         includePt(pi)
                     }
-                    if vp.isClosed { singlePath.closeSubpath() }
+                    if started && vp.isClosed { singlePath.closeSubpath() }
                 }
 
                 if !vp.outlineBeziers.isEmpty {
                     var prevEnd: VectorPoint? = nil
                     var started = false
                     for seg in vp.outlineBeziers {
+                        guard isFinitePt(seg.p0), isFinitePt(seg.c1), isFinitePt(seg.c2), isFinitePt(seg.p3) else { continue }
                         let p0 = CGPoint(x: seg.p0.x, y: seg.p0.y)
                         let c1 = CGPoint(x: seg.c1.x, y: seg.c1.y)
                         let c2 = CGPoint(x: seg.c2.x, y: seg.c2.y)
@@ -153,9 +172,12 @@ struct VectorRenderCache: Sendable {
                     if started { singleRibbon.closeSubpath() }
                 }
 
+                guard !singlePath.isEmpty || !singleRibbon.isEmpty else { continue }
+
+                let safeRadius = vp.strokeRadiusPx.isFinite ? max(0.25, vp.strokeRadiusPx) : 1.0
                 let bbox: CGRect
-                if minX <= maxX && minY <= maxY {
-                    let pad = CGFloat(max(1.0, vp.strokeRadiusPx * 2.5))
+                if minX.isFinite && maxX.isFinite && minY.isFinite && maxY.isFinite && minX <= maxX && minY <= maxY {
+                    let pad = CGFloat(max(1.0, safeRadius * 2.5))
                     bbox = CGRect(x: minX - pad, y: minY - pad, width: max(1.0, (maxX - minX) + pad * 2.0), height: max(1.0, (maxY - minY) + pad * 2.0))
                 } else {
                     bbox = .zero
@@ -172,8 +194,10 @@ struct VectorRenderCache: Sendable {
                 boundsByID[vp.id] = bbox
                 allBoundsByID[vp.id] = bbox
 
-                let col = max(0, min(gridCols - 1, Int(bbox.midX / cellW)))
-                let row = max(0, min(gridRows - 1, Int(bbox.midY / cellH)))
+                let rawCol = (bbox.midX / cellW).isFinite ? Int(bbox.midX / cellW) : 0
+                let rawRow = (bbox.midY / cellH).isFinite ? Int(bbox.midY / cellH) : 0
+                let col = max(0, min(gridCols - 1, rawCol))
+                let row = max(0, min(gridRows - 1, rawRow))
                 let cellIdx = row * gridCols + col
                 gridPaths[cellIdx].addPath(singlePath)
                 if !singleRibbon.isEmpty {
@@ -182,8 +206,8 @@ struct VectorRenderCache: Sendable {
                 gridHandles[cellIdx].addPath(singleHandles)
                 gridBounds[cellIdx] = gridBounds[cellIdx]?.union(bbox) ?? bbox
 
-                // Add to quantized radius band (step = 0.25 px)
-                let bandKey = max(1, min(64, Int((vp.strokeRadiusPx * 4.0).rounded())))
+                // Add to quantized radius band (step = 0.25 px, up to 64 px half-width for thick brush strokes)
+                let bandKey = max(1, min(256, Int((safeRadius * 4.0).rounded())))
                 bandFullPaths[bandKey, default: Path()].addPath(singlePath)
                 bandBucketPaths[bandKey, default: [:]][cellIdx, default: Path()].addPath(singlePath)
             }
@@ -283,9 +307,10 @@ final class VectorizerController {
     private var cachedStageAImageRevision: UInt64 = 0
     private(set) var imageRevision: UInt64 = 0
     private var computeGeneration: UInt64 = 0
-    private var pendingTask: Task<Void, Never>? = nil
+    @ObservationIgnored private nonisolated(unsafe) var pendingTask: Task<Void, Never>? = nil
 
-    // Interactive stroke editing Undo / Redo stacks
+    // Interactive stroke editing Undo / Redo stacks (bounded at 40 entries each for 24h longevity)
+    private static let maxHistoryDepth = 40
     private(set) var undoStack: [[PenLayer]] = []
     private(set) var redoStack: [[PenLayer]] = []
     var canUndo: Bool { !undoStack.isEmpty }
@@ -293,9 +318,10 @@ final class VectorizerController {
 
     // Network services (OSC :9140, HTTP :17940)
     weak var plotter: AxiDrawPlotterController? = nil
-    private(set) var oscServer: OSCUDPServer? = nil
+    @ObservationIgnored private(set) nonisolated(unsafe) var oscServer: OSCUDPServer? = nil
+    private(set) var oscPort: UInt16 = kSimpleVectorizerDefaultOSCInPort
     private(set) var httpPort: UInt16 = kSimpleVectorizerDefaultHTTPPort
-    private var httpListenFD: Int32 = -1
+    @ObservationIgnored private nonisolated(unsafe) var httpListenFD: Int32 = -1
 
     init(startServices: Bool = true, plotter: AxiDrawPlotterController? = nil) {
         self.plotter = plotter
@@ -303,6 +329,15 @@ final class VectorizerController {
             let envOSC = ProcessInfo.processInfo.environment["SIMPLEVECTORIZER_OSC_IN_PORT"].flatMap(UInt16.init)
             startOSCServer(port: envOSC ?? kSimpleVectorizerDefaultOSCInPort)
             startHTTPServer()
+        }
+    }
+
+    deinit {
+        pendingTask?.cancel()
+        oscServer?.stop()
+        if httpListenFD >= 0 {
+            Darwin.close(httpListenFD)
+            httpListenFD = -1
         }
     }
 
@@ -509,8 +544,8 @@ final class VectorizerController {
     func recordUndoSnapshot() {
         guard let currentLayers = result?.layers else { return }
         undoStack.append(currentLayers)
-        if undoStack.count > 40 {
-            undoStack.removeFirst()
+        if undoStack.count > Self.maxHistoryDepth {
+            undoStack.removeFirst(undoStack.count - Self.maxHistoryDepth)
         }
         redoStack.removeAll()
     }
@@ -518,12 +553,18 @@ final class VectorizerController {
     func undo() {
         guard let previous = undoStack.popLast(), let current = result?.layers else { return }
         redoStack.append(current)
+        if redoStack.count > Self.maxHistoryDepth {
+            redoStack.removeFirst(redoStack.count - Self.maxHistoryDepth)
+        }
         commitEditedLayers(previous, reoptimizeTour: false)
     }
 
     func redo() {
         guard let next = redoStack.popLast(), let current = result?.layers else { return }
         undoStack.append(current)
+        if undoStack.count > Self.maxHistoryDepth {
+            undoStack.removeFirst(undoStack.count - Self.maxHistoryDepth)
+        }
         commitEditedLayers(next, reoptimizeTour: false)
     }
 
@@ -847,6 +888,7 @@ final class VectorizerController {
         }
         _ = srv.start()
         self.oscServer = srv
+        self.oscPort = srv.port
     }
 
     func handleOSCMessage(_ message: OSCCodec.Message) {
@@ -1000,9 +1042,19 @@ final class VectorizerController {
                     }
                 }
                 if cfd < 0 { break }
+                guard let self else {
+                    Darwin.close(cfd)
+                    break
+                }
                 var one: Int32 = 1
                 setsockopt(cfd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
-                self?.handleHTTPConnection(cfd)
+                DispatchQueue.global(qos: .utility).async { [weak self] in
+                    guard let self else {
+                        Darwin.close(cfd)
+                        return
+                    }
+                    self.handleHTTPConnection(cfd)
+                }
             }
         }
     }

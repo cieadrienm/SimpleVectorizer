@@ -55,6 +55,7 @@ struct TopBar: View {
                     .menuStyle(.borderlessButton)
                     .fixedSize()
                     .help(L("Ouvrir un fichier récent", "Open Recent File"))
+                    .accessibilityLabel(L("Ouvrir un fichier récent", "Open Recent File"))
                 }
 
                 Divider().frame(height: 16)
@@ -84,6 +85,7 @@ struct TopBar: View {
                         }
                         .buttonStyle(.plain)
                         .help("\(mode.label) (⌘\(idx + 1))")
+                        .accessibilityLabel("\(mode.label) (⌘\(idx + 1))")
                     }
                 }
 
@@ -96,6 +98,8 @@ struct TopBar: View {
                             .tint(Theme.textDim.swiftUI)
                             .controlSize(.mini)
                             .frame(width: 48)
+                            .help(L("Opacité de l'image bitmap", "Bitmap image opacity"))
+                            .accessibilityLabel(L("Opacité de l'image bitmap", "Bitmap image opacity"))
                         Text(L("Vec", "Vec"))
                             .font(.system(size: 10, design: .monospaced))
                             .foregroundStyle(Theme.accent.swiftUI)
@@ -103,6 +107,8 @@ struct TopBar: View {
                             .tint(Theme.accent.swiftUI)
                             .controlSize(.mini)
                             .frame(width: 48)
+                            .help(L("Opacité du tracé vectoriel", "Vector stroke opacity"))
+                            .accessibilityLabel(L("Opacité du tracé vectoriel", "Vector stroke opacity"))
                     }
                 }
 
@@ -139,6 +145,7 @@ struct TopBar: View {
                         }
                         .buttonStyle(.plain)
                         .help(tool.helpText)
+                        .accessibilityLabel(tool.helpText)
                     }
                 }
 
@@ -304,6 +311,40 @@ struct TopBar: View {
         }
         .buttonStyle(.plain)
         .help(vec.params.outputMode.detail)
+        .accessibilityLabel(L("Basculer le mode de vectorisation (\(vec.params.outputMode.label))", "Toggle vectorization mode (\(vec.params.outputMode.label))"))
+    }
+}
+
+/// Isolated leaf view for high-frequency status/flash/metrics updates (G46).
+private struct StatusBarProgressText: View {
+    let model: AppModel
+
+    var body: some View {
+        let vec = model.vectorizer
+        let hasFlash = model.flashMessage != nil
+        HStack(spacing: 6) {
+            if vec.isProcessing {
+                ProgressView().controlSize(.mini).scaleEffect(0.7).frame(width: 10, height: 10)
+            } else if hasFlash {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(Theme.accent.swiftUI)
+            } else {
+                Circle()
+                    .fill(vec.lastError != nil ? Theme.danger.swiftUI : Theme.alive.swiftUI)
+                    .frame(width: 6, height: 6)
+            }
+            Text(model.flashMessage ?? (vec.isProcessing ? vec.progressStage : vec.statusMessage))
+                .font(.system(size: 11, weight: hasFlash ? .medium : .regular).monospacedDigit())
+                .foregroundStyle(
+                    hasFlash ? Theme.accent.swiftUI : (vec.lastError != nil ? Theme.danger.swiftUI : Theme.textDim.swiftUI)
+                )
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .animation(.easeOut(duration: 0.16), value: model.flashMessage)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .layoutPriority(-1)
     }
 }
 
@@ -313,22 +354,7 @@ struct StatusBar: View {
     var body: some View {
         let vec = model.vectorizer
         HStack(spacing: 12) {
-            HStack(spacing: 6) {
-                if vec.isProcessing {
-                    ProgressView().controlSize(.mini).scaleEffect(0.7).frame(width: 10, height: 10)
-                } else {
-                    Circle()
-                        .fill(vec.lastError != nil ? Theme.danger.swiftUI : Theme.alive.swiftUI)
-                        .frame(width: 6, height: 6)
-                }
-                Text(model.flashMessage ?? (vec.isProcessing ? vec.progressStage : vec.statusMessage))
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(vec.lastError != nil ? Theme.danger.swiftUI : Theme.textDim.swiftUI)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .layoutPriority(-1)
+            StatusBarProgressText(model: model)
 
             if let m = vec.result?.metrics {
                 Text(
@@ -348,33 +374,39 @@ struct StatusBar: View {
             // Right-hand links in strict G53 order: OSC, ? aide, ⌘/ raccourcis, version, ↑ MAJ
             HStack(spacing: 12) {
                 Button { model.showOSCGuide = true } label: {
-                    Text(verbatim: "OSC :\(vec.oscServer?.port ?? kSimpleVectorizerDefaultOSCInPort)")
+                    Text(verbatim: "OSC :\(vec.oscPort)")
+                        .font(.system(size: 10.5, design: .monospaced).monospacedDigit())
                         .foregroundStyle(Theme.osc.swiftUI)
                 }
                 .buttonStyle(.plain)
                 .help(L("Commandes OSC, API HTTP et serveur MCP", "OSC commands, HTTP API, and MCP server"))
+                .accessibilityLabel(L("Commandes OSC, API HTTP et serveur MCP", "OSC commands, HTTP API, and MCP server"))
 
                 Button { model.showHelp = true } label: { Text(L("? aide", "? help")) }
                     .buttonStyle(.plain)
                     .help(L("Guide d'utilisation (⌘?)", "User Guide (⌘?)"))
+                    .accessibilityLabel(L("Guide d'utilisation (⌘?)", "User Guide (⌘?)"))
 
                 Button { model.showShortcuts = true } label: { Text(L("⌘/ raccourcis", "⌘/ shortcuts")) }
                     .buttonStyle(.plain)
                     .help(L("Raccourcis clavier (⌘/)", "Keyboard Shortcuts (⌘/)"))
+                    .accessibilityLabel(L("Raccourcis clavier (⌘/)", "Keyboard Shortcuts (⌘/)"))
 
                 Button { model.showAbout = true } label: {
                     Text(AppVersion.current.shortLabel)
+                        .font(.system(size: 10.5, design: .monospaced).monospacedDigit())
                         .foregroundStyle(Theme.textDim.swiftUI)
                 }
                 .buttonStyle(.plain)
                 .help(L("À propos de SimpleVectorizer \(AppVersion.current.description)", "About SimpleVectorizer \(AppVersion.current.description)"))
+                .accessibilityLabel(L("À propos de SimpleVectorizer", "About SimpleVectorizer"))
 
                 if let rel = model.updater.availableRelease {
                     Button {
                         model.showUpdater = true
                     } label: {
                         Text(L("↑ MAJ v\(rel.version)", "↑ Update v\(rel.version)"))
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .font(.system(size: 10, weight: .bold, design: .monospaced).monospacedDigit())
                             .foregroundStyle(Theme.background.swiftUI)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1.5)
@@ -382,6 +414,7 @@ struct StatusBar: View {
                     }
                     .buttonStyle(.plain)
                     .help(L("Mise à jour SimpleVectorizer v\(rel.version) disponible", "SimpleVectorizer v\(rel.version) update available"))
+                    .accessibilityLabel(L("Mise à jour SimpleVectorizer v\(rel.version) disponible", "SimpleVectorizer v\(rel.version) update available"))
                 }
             }
             .font(.system(size: 10.5, design: .monospaced))

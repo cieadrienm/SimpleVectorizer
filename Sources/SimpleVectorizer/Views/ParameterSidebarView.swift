@@ -43,6 +43,8 @@ struct ParameterSidebarView: View {
                 ) {
                     vec.resetParameters()
                 }
+                .help(L("Réinitialiser tous les paramètres par défaut", "Reset all parameters to defaults"))
+                .accessibilityLabel(L("Réinitialiser tous les paramètres par défaut", "Reset all parameters to defaults"))
             }
 
             HStack(spacing: 6) {
@@ -539,6 +541,7 @@ struct ParameterSidebarView: View {
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.text.swiftUI)
                 .lineLimit(1)
+                .help(L("Exporter les traits en noir pur (#000000) plutôt qu'en couleurs de calques", "Export strokes in pure black (#000000) instead of pen layer colors"))
 
                 Spacer(minLength: 0)
             }
@@ -560,7 +563,7 @@ struct ParameterSidebarView: View {
                         .lineLimit(1)
                     Spacer(minLength: 4)
                     Text(L("\(vec.params.penCount) stylo\(vec.params.penCount > 1 ? "s" : "")", "\(vec.params.penCount) pen\(vec.params.penCount > 1 ? "s" : "")") + " · \(vec.params.paperFormat.shortLabel)")
-                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                        .font(.system(size: 9.5, weight: .medium, design: .monospaced).monospacedDigit())
                         .foregroundStyle(Theme.textDim.swiftUI)
                         .lineLimit(1)
                 }
@@ -572,6 +575,7 @@ struct ParameterSidebarView: View {
             }
             .buttonStyle(.plain)
             .help(L("Déplier ou replier les réglages spécifiques au traceur AxiDraw et aux calques multi-stylos", "Expand or collapse AxiDraw plotter and multi-pen layer settings"))
+            .accessibilityLabel(L("Afficher ou masquer la section Traceur AxiDraw et stylos", "Show or hide AxiDraw Plotter and Pens section"))
 
             if model.showAxiDrawSection {
                 VStack(alignment: .leading, spacing: 8) {
@@ -983,6 +987,7 @@ struct ParameterSidebarView: View {
             }
             .buttonStyle(.plain)
             .help(L("Afficher ou masquer ce calque de stylo", "Show or hide this pen layer"))
+            .accessibilityLabel(L("Afficher ou masquer \(layer.name)", "Show or hide \(layer.name)"))
 
             Circle()
                 .fill(color)
@@ -1014,6 +1019,8 @@ struct ParameterSidebarView: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
+            .help(L("Choisir le calibre de pointe de \(layer.name)", "Choose nib width for \(layer.name)"))
+            .accessibilityLabel(L("Calibre de pointe de \(layer.name)", "Nib width for \(layer.name)"))
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
@@ -1036,6 +1043,8 @@ struct ParameterSidebarView: View {
                         .foregroundStyle(Theme.accent.swiftUI)
                 }
                 .buttonStyle(.plain)
+                .help(L("Ouvrir la fenêtre d'export SVG, JSON, CSV ou fiche technique (⇧⌘E)", "Open export sheet for SVG, JSON, CSV, or technical report (⇧⌘E)"))
+                .accessibilityLabel(L("Exporter le tracé ou la fiche technique", "Export plot or technical report"))
             }
 
             VStack(spacing: 5) {

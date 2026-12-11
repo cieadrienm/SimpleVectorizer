@@ -241,10 +241,8 @@ struct CanvasViewportView: View {
                 // Floating contextual selection bar, AxiDraw live plot banner & zoom bar
                 if model.vectorizer.sourceImage != nil {
                     VStack(spacing: 8) {
-                        if model.plotter.runState.isBusy || model.plotter.runState.isPaused {
-                            axiDrawLiveBanner
-                                .padding(.top, 34)
-                        }
+                        AxiDrawLiveBannerView(plotter: model.plotter)
+                            .padding(.top, 34)
                         if !model.selectedPathIDs.isEmpty {
                             selectionActionOverlayBar
                                 .padding(.top, (model.plotter.runState.isBusy || model.plotter.runState.isPaused) ? 0 : 34)
@@ -253,7 +251,7 @@ struct CanvasViewportView: View {
                         HStack {
                             editHintPill
                             Spacer()
-                            zoomOverlayBar
+                            ZoomOverlayBarView(model: model)
                         }
                         .padding(14)
                     }
@@ -345,7 +343,7 @@ struct CanvasViewportView: View {
                 pageTransform: res.pageTransform,
                 showPaperFrame: showPaperFrame
             )
-            Canvas { ctx, _ in
+            Canvas(rendersAsynchronously: true) { ctx, _ in
                 // Draw marquee selection box if dragging selection rectangle
                 if let rect = marqueeRect {
                     ctx.fill(Path(rect), with: .color(Theme.tcp.swiftUI.opacity(0.12)))
@@ -422,7 +420,7 @@ struct CanvasViewportView: View {
     }
 
     private var canvasGridBackground: some View {
-        Canvas { ctx, size in
+        Canvas(rendersAsynchronously: true) { ctx, size in
             let step: CGFloat = 24
             var minor = Path()
             var x: CGFloat = 0
@@ -577,53 +575,6 @@ struct CanvasViewportView: View {
 
     // MARK: - Selection Contextual Bar & Overlays
 
-    private var axiDrawLiveBanner: some View {
-        let plotter = model.plotter
-        let pct = Int((plotter.progressFraction * 100.0).rounded())
-        return HStack(spacing: 10) {
-            Circle()
-                .fill(plotter.isPenDown ? Theme.accent.swiftUI : Theme.tcp.swiftUI)
-                .frame(width: 8, height: 8)
-
-            Text(plotter.statusLog)
-                .font(.system(size: 11, weight: .semibold, design: .monospaced).monospacedDigit())
-                .foregroundStyle(Theme.text.swiftUI)
-                .lineLimit(1)
-
-            ProgressView(value: plotter.progressFraction)
-                .tint(Theme.accent.swiftUI)
-                .frame(width: 90)
-
-            Text("\(pct) %")
-                .font(.system(size: 10.5, weight: .bold, design: .monospaced).monospacedDigit())
-                .foregroundStyle(Theme.accent.swiftUI)
-
-            Divider().frame(height: 14)
-
-            if plotter.runState.isBusy {
-                TextButton(title: L("Pause", "Pause"), symbol: "pause.fill", compact: true) {
-                    plotter.pausePlot()
-                }
-            } else if plotter.runState.isPaused {
-                TextButton(title: L("Reprendre", "Resume"), symbol: "play.fill", prominent: true, compact: true) {
-                    plotter.resumePlot()
-                }
-            }
-
-            TextButton(title: L("Stop", "Stop"), symbol: "stop.fill", compact: true) {
-                plotter.stopPlot()
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Theme.panel.swiftUI.opacity(0.95))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.accent.swiftUI.opacity(0.55), lineWidth: 1))
-                .shadow(color: .black.opacity(0.45), radius: 8, y: 2)
-        )
-    }
-
     private var selectionActionOverlayBar: some View {
         let count = model.selectedPathIDs.count
         let penCount = max(1, min(4, model.vectorizer.params.penCount))
@@ -651,7 +602,7 @@ struct CanvasViewportView: View {
                                 .fill(Theme.penColor(pIdx).swiftUI)
                                 .frame(width: 8, height: 8)
                             Text("\(pIdx + 1)")
-                                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                .font(.system(size: 10.5, weight: .bold, design: .monospaced).monospacedDigit())
                                 .foregroundStyle(Theme.text.swiftUI)
                         }
                         .padding(.horizontal, 6)
@@ -660,6 +611,7 @@ struct CanvasViewportView: View {
                     }
                     .buttonStyle(.plain)
                     .help(L("Affecter au Stylo \(pIdx + 1)", "Assign to Pen \(pIdx + 1)"))
+                    .accessibilityLabel(L("Affecter au Stylo \(pIdx + 1)", "Assign to Pen \(pIdx + 1)"))
                 }
             }
 
@@ -726,8 +678,70 @@ struct CanvasViewportView: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.white.opacity(0.07), lineWidth: 1))
         )
     }
+}
 
-    private var zoomOverlayBar: some View {
+/// Isolated leaf view for live AxiDraw plotting progress (G46: avoids re-diffing the canvas parent on each step).
+private struct AxiDrawLiveBannerView: View {
+    let plotter: AxiDrawPlotterController
+
+    var body: some View {
+        if plotter.runState.isBusy || plotter.runState.isPaused {
+            let pct = Int((plotter.progressFraction * 100.0).rounded())
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(plotter.isPenDown ? Theme.accent.swiftUI : Theme.tcp.swiftUI)
+                    .frame(width: 8, height: 8)
+
+                Text(plotter.statusLog)
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced).monospacedDigit())
+                    .foregroundStyle(Theme.text.swiftUI)
+                    .lineLimit(1)
+
+                ProgressView(value: plotter.progressFraction)
+                    .tint(Theme.accent.swiftUI)
+                    .frame(width: 90)
+
+                Text(Localization.isEnglish ? "\(pct)%" : "\(pct) %")
+                    .font(.system(size: 10.5, weight: .bold, design: .monospaced).monospacedDigit())
+                    .foregroundStyle(Theme.accent.swiftUI)
+
+                Divider().frame(height: 14)
+
+                if plotter.runState.isBusy {
+                    TextButton(title: L("Pause", "Pause"), symbol: "pause.fill", compact: true) {
+                        plotter.pausePlot()
+                    }
+                    .help(L("Mettre en pause le tracé AxiDraw", "Pause AxiDraw plot"))
+                } else if plotter.runState.isPaused {
+                    TextButton(title: L("Reprendre", "Resume"), symbol: "play.fill", prominent: true, compact: true) {
+                        plotter.resumePlot()
+                    }
+                    .help(L("Reprendre le tracé AxiDraw", "Resume AxiDraw plot"))
+                }
+
+                TextButton(title: L("Stop", "Stop"), symbol: "stop.fill", compact: true) {
+                    plotter.stopPlot()
+                }
+                .help(L("Arrêter immédiatement le tracé et lever le stylo", "Stop plot immediately and raise pen"))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(Theme.panel.swiftUI.opacity(0.95))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.accent.swiftUI.opacity(0.55), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.45), radius: 8, y: 2)
+            )
+        }
+    }
+}
+
+/// Isolated leaf view for the live zoom readout (G46 + G53 + G54).
+private struct ZoomOverlayBarView: View {
+    let model: AppModel
+
+    var body: some View {
+        let pct = Int((model.zoomScale * 100).rounded())
         HStack(spacing: 6) {
             IconButton(symbol: "minus.magnifyingglass", helpText: L("Zoom arrière (⌘-)", "Zoom out (⌘-)")) {
                 model.zoomOut()
@@ -735,7 +749,6 @@ struct CanvasViewportView: View {
             Button {
                 model.resetZoom(animated: true)
             } label: {
-                let pct = Int((model.zoomScale * 100).rounded())
                 Text(Localization.isEnglish ? "\(pct)%" : "\(pct) %")
                     .font(.system(size: 10.5, weight: .semibold, design: .monospaced).monospacedDigit())
                     .foregroundStyle(Theme.text.swiftUI)
@@ -743,6 +756,7 @@ struct CanvasViewportView: View {
             }
             .buttonStyle(.plain)
             .help(L("Réinitialiser la vue à 100 % et centrer (Z / ⌘0)", "Reset view to 100% and center (Z / ⌘0)"))
+            .accessibilityLabel(L("Réinitialiser le zoom à 100 % (actuellement \(pct) %)", "Reset zoom to 100% (currently \(pct)%)"))
 
             IconButton(symbol: "plus.magnifyingglass", helpText: L("Zoom avant (⌘+)", "Zoom in (⌘+)")) {
                 model.zoomIn()
@@ -1270,7 +1284,7 @@ struct BitmapCanvasRenderView: View, Animatable {
     }
 
     var body: some View {
-        Canvas { ctx, canvasSize in
+        Canvas(rendersAsynchronously: true) { ctx, canvasSize in
             guard canvasSize.width > 4, canvasSize.height > 4 else { return }
             var rawParams = VectorizerParams()
             rawParams.paperFormat = .original

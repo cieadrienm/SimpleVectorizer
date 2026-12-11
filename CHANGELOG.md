@@ -3,6 +3,18 @@
 La version de SimpleVectorizer vit à un seul endroit : `VERSION` dans `Scripts/bundle.sh` (G110).
 Correctif : `x.y.Z` ; fonction : `x.Y.0` ; rupture : `X.0.0`.
 
+## 0.7.9 — 2026-12-11
+
+- **Fiabilité algorithmes & traceur AxiDraw** :
+  - **Transformée en distance euclidienne exacte (`NeuralRidgeFilter.computeExactEDT`)** : calculs internes en double précision `Double` (supprime la perte ULP `Float32` sur grands scans), garde sur images vides et calcul fini de distance aux bords pour les masques 100 % encrés.
+  - **Ajustement de Bézier (Philip Schneider) & optimiseur 2-opt (`BezierAndPlotterOptimizer`)** : dédoublonnage des sommets consécutifs identiques avant calcul des tangentes, couverture 2-opt complète incluant la dernière paire et le retournement unitaire de chemin, et garantie stricte de ne jamais retourner un parcours plus long que l'ordre d'entrée.
+  - **Sécurité AxiDraw USB & annulation (`AxiDrawHardware`, `AxiDrawPlotterController`)** : boucle complète `Darwin.write` (gère écritures partielles / `EINTR`), relevage automatique du stylo (`SP,1`) en cas d'erreur USB en cours de tracé ou à la fermeture de l'app (`applicationWillTerminate` / `deinit`), bornage de `penDelayMs` et suppression de la course d'annulation après `Task.sleep` lors de `stopPlot()`.
+  - **Cache de rendu & longévité 24h (`VectorRenderCache`, `VectorizerController`, `AppModel`)** : garde anti-`NaN`/`Inf` dans `VectorRenderCache.build`, relèvement du plafond d'épaisseur par bande à `64 px` en mode *Par trait*, plafonnement symétrique à 40 entrées des piles `undoStack` et `redoStack`, nettoyage `deinit` des sockets HTTP/OSC et gestion concurrente des connexions HTTP locales.
+- **Polissage UI/UX, accessibilité & fluidité 120 Hz (`G46`, `G53`, `G54`)** :
+  - Passage de tous les `Canvas` en rendu asynchrone (`rendersAsynchronously: true`) et isolation des sous-vues feuilles à haute fréquence (`ZoomOverlayBarView`, `AxiDrawLiveBannerView`, `StatusBarProgressText`).
+  - Étiquettes d'accessibilité bilingues `.accessibilityLabel` et info-bulles `.help` complètes sur tous les boutons icônes, outils de canevas, modes de vue, calques stylos et contrôles de barre d'état.
+  - Chiffres tabulaires `.monospacedDigit()` généralisés, retour visuel ambre accentué des messages flash dans la barre d'état et formatage propre de la date de build dans *À propos*.
+
 ## 0.7.8 — 2026-10-25
 
 - Correction de l'élargissement et du rognage horizontal de la colonne latérale en mode **Traceur AxiDraw** (`ParameterSidebarView`, `Components`, `TopBarAndStatusBar`) :

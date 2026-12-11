@@ -133,7 +133,7 @@ final class AppModel {
     var exportFormat: VectorExportFormat = .svgAxiDraw
 
     var flashMessage: String? = nil
-    private var flashTask: Task<Void, Never>? = nil
+    @ObservationIgnored private nonisolated(unsafe) var flashTask: Task<Void, Never>? = nil
     @ObservationIgnored private nonisolated(unsafe) var keyMonitor: Any? = nil
 
     init(startServices: Bool = true, persistEnabled: Bool = true, loadDefaultPreset: Bool = false) {
@@ -164,6 +164,7 @@ final class AppModel {
     }
 
     deinit {
+        flashTask?.cancel()
         if let monitor = keyMonitor {
             NSEvent.removeMonitor(monitor)
         }

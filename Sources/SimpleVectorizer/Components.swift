@@ -168,6 +168,7 @@ struct IconButton: View {
         .buttonStyle(.plain)
         .disabled(disabled)
         .help(helpText)
+        .accessibilityLabel(helpText.isEmpty ? symbol : helpText)
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: hovering)
     }
@@ -229,7 +230,7 @@ struct Chip: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+            .font(.system(size: 10, weight: .semibold, design: .monospaced).monospacedDigit())
             .foregroundStyle(filled ? Theme.background.swiftUI : tint)
             .padding(.horizontal, 5.5)
             .padding(.vertical, 2)
