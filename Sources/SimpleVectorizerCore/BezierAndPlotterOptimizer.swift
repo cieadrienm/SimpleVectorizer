@@ -599,40 +599,49 @@ public enum BezierAndPlotterOptimizer {
         }
 
         var outline: [CubicBezierSegment] = []
-        outline.reserveCapacity(m * 2 + 4)
+        outline.reserveCapacity(m * 2 + (isClosed ? 0 : 4))
         outline.append(contentsOf: leftChain)
 
-        // End round cap (connects leftChain.last.p3 to rightChainReversed.last.p0 around refinedSegments.last.p3)
-        let endCenter = refinedSegments[m - 1].p3
-        let endTan = endTangent(refinedSegments[m - 1])
-        let endFrom = leftChain[m - 1].p3
-        let endTo = rightChainReversed[m - 1].p0
-        outline.append(contentsOf: makeRoundCap(
-            center: endCenter,
-            fromPt: endFrom,
-            toPt: endTo,
-            outwardDir: endTan,
-            radius: knotRadii[m]
-        ))
+        if isClosed {
+            // Closed loop: leftChain (outer) and rightChainReversed.reversed() (inner) are two
+            // opposite-winding closed subpaths; omitting end caps avoids seam bulges and punches
+            // a clean hollow interior under the standard nonzero fill rule.
+            for seg in rightChainReversed.reversed() {
+                outline.append(seg)
+            }
+        } else {
+            // End round cap (connects leftChain.last.p3 to rightChainReversed.last.p0 around refinedSegments.last.p3)
+            let endCenter = refinedSegments[m - 1].p3
+            let endTan = endTangent(refinedSegments[m - 1])
+            let endFrom = leftChain[m - 1].p3
+            let endTo = rightChainReversed[m - 1].p0
+            outline.append(contentsOf: makeRoundCap(
+                center: endCenter,
+                fromPt: endFrom,
+                toPt: endTo,
+                outwardDir: endTan,
+                radius: knotRadii[m]
+            ))
 
-        // Traverse right chain back to start
-        for seg in rightChainReversed.reversed() {
-            outline.append(seg)
+            // Traverse right chain back to start
+            for seg in rightChainReversed.reversed() {
+                outline.append(seg)
+            }
+
+            // Start round cap (connects rightChainReversed[0].p3 back to leftChain[0].p0 around refinedSegments[0].p0)
+            let startCenter = refinedSegments[0].p0
+            let startTan = startTangent(refinedSegments[0])
+            let backwardDir = VectorPoint(x: -startTan.x, y: -startTan.y)
+            let startFrom = rightChainReversed[0].p3
+            let startTo = leftChain[0].p0
+            outline.append(contentsOf: makeRoundCap(
+                center: startCenter,
+                fromPt: startFrom,
+                toPt: startTo,
+                outwardDir: backwardDir,
+                radius: knotRadii[0]
+            ))
         }
-
-        // Start round cap (connects rightChainReversed[0].p3 back to leftChain[0].p0 around refinedSegments[0].p0)
-        let startCenter = refinedSegments[0].p0
-        let startTan = startTangent(refinedSegments[0])
-        let backwardDir = VectorPoint(x: -startTan.x, y: -startTan.y)
-        let startFrom = rightChainReversed[0].p3
-        let startTo = leftChain[0].p0
-        outline.append(contentsOf: makeRoundCap(
-            center: startCenter,
-            fromPt: startFrom,
-            toPt: startTo,
-            outwardDir: backwardDir,
-            radius: knotRadii[0]
-        ))
 
         return outline
     }
@@ -701,13 +710,11 @@ public enum BezierAndPlotterOptimizer {
                     }
 
                     if isDeepInk {
-                        if insideRun.isEmpty {
-                            insideRun.append(VectorPoint(x: px, y: py))
+                        let pt = VectorPoint(x: px, y: py)
+                        if insideRun.count < 2 {
+                            insideRun.append(pt)
                         } else {
-                            insideRun[insideRun.count - 1] = VectorPoint(x: px, y: py)
-                            if insideRun.count == 1 {
-                                insideRun.append(VectorPoint(x: px, y: py))
-                            }
+                            insideRun[1] = pt
                         }
                     } else if insideRun.count >= 2 {
                         if insideRun.first!.distance(to: insideRun.last!) >= 4.0 {

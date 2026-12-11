@@ -23,7 +23,7 @@ SimpleVectorizer transforme les dessins au trait bitmap en tracés vectoriels SV
 
 ## Architecture en une minute
 - `Sources/SimpleVectorizerCore/` — `VectorizerModel.swift` (modèle, modes `Illustration SVG` vs `Traceur AxiDraw`, export SVG), `NeuralRidgeFilter.swift` (`RasterImage`, `vDSP`, Hessienne 2×2, EDT 2D exacte Meijster/Felzenszwalb, `VNDetectContoursRequest` ANE, Canny), `CenterlineTracer.swift` (Guo-Hall LUT 256, Steger Taylor 2ᵉ ordre, traversée colinéaire X/T, profil de rayon local EDT `pointRadiiPx` et k-moyennes 1D multi-stylos), `BezierAndPlotterOptimizer.swift` (RDP avec rayons, Bézier cubiques de Philip Schneider, rubans d'épaisseur variable `outlineBeziers`, hachures, Nearest-Neighbor + 2-opt, cache `VectorizationEngine`), `AxiDrawHardware.swift` (compilation de parcours sub-millimétrique `AxiDrawCompiledJob` et transport série POSIX `EBBSerialTransport` sur `/dev/cu.usbmodem*`), `SyntheticDrawing.swift`, `OSCAndHTTP.swift`, `Localization.swift`, `SimpleUpdater.swift`.
-- `Sources/SimpleVectorizerMCPCore/` & `Sources/simplevectorizer-mcp/` — serveur MCP stdio JSON-RPC 2.0 (13 outils) relayant vers HTTP `/v1` (`127.0.0.1:17940`).
+- `Sources/SimpleVectorizerMCPCore/` & `Sources/simplevectorizer-mcp/` — serveur MCP stdio JSON-RPC 2.0 (6 outils) relayant vers HTTP `/v1` (`127.0.0.1:17940`).
 - `Sources/SimpleVectorizer/` — studio SwiftUI/AppKit (`Theme.swift`, `Components.swift`, `VectorizerController.swift` + `VectorRenderCache` 120 Hz, `AxiDrawPlotterController.swift`, `AppModel.swift`, `Views/*`, `Snapshot.swift`, `SelfTest.swift`, `HeadlessCLI.swift`, `SimpleVectorizerApp.swift`).
 
 ## Invariants

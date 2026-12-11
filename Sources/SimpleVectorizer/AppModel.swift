@@ -49,13 +49,13 @@ enum CanvasEditTool: String, CaseIterable, Identifiable {
     var helpText: String {
         switch self {
         case .pan:
-            return L("Déplacer l'image (cliquer-glisser, 2 doigts au trackpad, ou clic milieu/droit)", "Pan canvas (drag, 2-finger trackpad scroll, or middle/right drag)")
+            return L("Déplacer l'image (H — cliquer-glisser, 2 doigts au trackpad, ou clic milieu/droit)", "Pan canvas (H — drag, 2-finger trackpad scroll, or middle/right drag)")
         case .select:
-            return L("Sélectionner, déplacer des sommets/traits, changer de stylo ou supprimer (⌫)", "Select, drag vertices/strokes, change pen layer, or delete (⌫)")
+            return L("Sélectionner, déplacer des sommets/traits, changer de stylo ou supprimer (V / ⌫)", "Select, drag vertices/strokes, change pen layer, or delete (V / ⌫)")
         case .erase:
-            return L("Gomme : cliquer-glisser sur les traits indésirables pour les effacer", "Eraser: click and drag over unwanted strokes to erase them")
+            return L("Gomme (E) : cliquer-glisser sur les traits indésirables pour les effacer", "Eraser (E): click and drag over unwanted strokes to erase them")
         case .draw:
-            return L("Tracer un nouveau trait à main levée dans le stylo actif", "Draw a new freehand stroke in the active pen layer")
+            return L("Tracer un nouveau trait à main levée dans le stylo actif (P)", "Draw a new freehand stroke in the active pen layer (P)")
         }
     }
 
@@ -163,6 +163,12 @@ final class AppModel {
         }
     }
 
+    deinit {
+        if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+        }
+    }
+
     func setOutputMode(_ mode: VectorOutputMode) {
         guard vectorizer.params.outputMode != mode else { return }
         vectorizer.params.outputMode = mode
@@ -224,8 +230,16 @@ final class AppModel {
 
     func handleWindowKeyDown(_ event: NSEvent) -> Bool {
         guard !hasOpenSheet else { return false }
-        if let responder = event.window?.firstResponder, responder is NSText {
-            return false
+        if let win = event.window {
+            if win.attachedSheet != nil || win.sheetParent != nil {
+                return false
+            }
+            if let ident = win.identifier?.rawValue.lowercased(), ident.contains("settings") {
+                return false
+            }
+            if win.firstResponder is NSText {
+                return false
+            }
         }
         let flags = event.modifierFlags
             .intersection(.deviceIndependentFlagsMask)
@@ -247,7 +261,7 @@ final class AppModel {
                 }
             }
             switch chars {
-            case "z":
+            case "z", "f":
                 resetZoom(animated: true)
                 return true
             case "b":
@@ -268,6 +282,9 @@ final class AppModel {
             default:
                 break
             }
+        } else if flags == [.shift], chars == "z" {
+            resetZoom(animated: true)
+            return true
         }
         return false
     }

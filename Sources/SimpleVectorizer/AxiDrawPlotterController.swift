@@ -167,7 +167,7 @@ final class AxiDrawPlotterController {
             currentStepsY = 0
             activePathID = nil
             runState = .idle
-            statusLog = L("Moteurs débloqués — placez la tête à l'origine (0, 0)", "Motors unlocked — move carriage to home (0, 0)")
+            statusLog = L("Moteurs débloqués — placer la tête à l'origine (0, 0)", "Motors unlocked — move carriage to home (0, 0)")
         } catch {
             runState = .error(error.localizedDescription)
             statusLog = error.localizedDescription
@@ -313,7 +313,7 @@ final class AxiDrawPlotterController {
                     self.activePathID = nil
                     self.runState = .pausedForPenChange(penIndex: penIndex, penName: penName, widthMM: widthMM)
                     self.statusLog = L(
-                        "Changement de stylo : insérez \(penName) (\(Format.decimal(widthMM, digits: 1)) mm) puis cliquez sur Reprendre",
+                        "Changement de stylo : insérer \(penName) (\(Format.decimal(widthMM, digits: 1)) mm) puis cliquer sur Reprendre",
                         "Pen change: insert \(penName) (\(Format.decimal(widthMM, digits: 1)) mm) then click Resume"
                     )
                     return

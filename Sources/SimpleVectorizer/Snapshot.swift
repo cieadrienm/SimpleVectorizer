@@ -75,7 +75,13 @@ enum Snapshot {
         case "overlay":
             model.viewMode = .overlay
             png = renderOffscreenPNG(model: model)
-        case "vector", "sheet", "axidraw":
+        case "vector", "sheet":
+            model.viewMode = .vectorOnly
+            model.showTravelMoves = true
+            png = renderOffscreenPNG(model: model)
+        case "axidraw":
+            model.setOutputMode(.axidraw)
+            model.vectorizer.runSynchronousVectorization()
             model.viewMode = .vectorOnly
             model.showTravelMoves = true
             png = renderOffscreenPNG(model: model)
@@ -90,11 +96,14 @@ enum Snapshot {
         case "help":
             png = renderOffscreenPNG(HelpManualSheet(openShortcuts: {}, close: {}), size: CGSize(width: 760, height: 520))
         case "shortcuts":
-            png = renderOffscreenPNG(ShortcutsSheet(close: {}), size: CGSize(width: 820, height: 340))
+            png = renderOffscreenPNG(ShortcutsSheet(close: {}), size: CGSize(width: 860, height: 340))
         case "settings", "preferences":
-            png = renderOffscreenPNG(PreferencesView(model: model), size: CGSize(width: 470, height: 490))
+            png = renderOffscreenPNG(PreferencesView(model: model), size: CGSize(width: 470, height: 520))
+        case "compact":
+            model.viewMode = .sideBySide
+            png = renderOffscreenPNG(model: model, size: CGSize(width: 1024, height: 680))
         case "osc":
-            png = renderOffscreenPNG(OSCGuideSheet(model: model, close: {}), size: CGSize(width: 760, height: 480))
+            png = renderOffscreenPNG(OSCGuideSheet(model: model, close: {}), size: CGSize(width: 820, height: 490))
         default:
             model.viewMode = .sideBySide
             png = renderOffscreenPNG(model: model)

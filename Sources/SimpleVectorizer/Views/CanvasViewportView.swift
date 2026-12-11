@@ -312,7 +312,7 @@ struct CanvasViewportView: View {
                         .allowsHitTesting(false)
 
                     if isVectorEditable {
-                        interactiveEditingOverlay(paneSize: innerGeo.size)
+                        interactiveEditingOverlay(paneSize: innerGeo.size, showPaperFrame: showPaperFrame)
                             .allowsHitTesting(false)
                     }
 
@@ -336,14 +336,14 @@ struct CanvasViewportView: View {
     }
 
     @ViewBuilder
-    private func interactiveEditingOverlay(paneSize: CGSize) -> some View {
+    private func interactiveEditingOverlay(paneSize: CGSize, showPaperFrame: Bool) -> some View {
         if let res = model.vectorizer.result {
             let geom = CanvasTransformGeometry(
                 paneSize: paneSize,
                 zoomScale: model.zoomScale,
                 panOffset: model.panOffset,
                 pageTransform: res.pageTransform,
-                showPaperFrame: model.viewMode == .vectorOnly
+                showPaperFrame: showPaperFrame
             )
             Canvas { ctx, _ in
                 // Draw marquee selection box if dragging selection rectangle
@@ -735,7 +735,8 @@ struct CanvasViewportView: View {
             Button {
                 model.resetZoom(animated: true)
             } label: {
-                Text("\(Int((model.zoomScale * 100).rounded())) %")
+                let pct = Int((model.zoomScale * 100).rounded())
+                Text(Localization.isEnglish ? "\(pct)%" : "\(pct) %")
                     .font(.system(size: 10.5, weight: .semibold, design: .monospaced).monospacedDigit())
                     .foregroundStyle(Theme.text.swiftUI)
                     .frame(width: 48)
@@ -1167,7 +1168,7 @@ final class CanvasInteractiveNSView: NSView {
         // Single-key tool & view shortcuts when no modifier is held
         if event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
             switch chars {
-            case "z":
+            case "z", "f":
                 model.resetZoom(animated: true)
                 return
             case "b":

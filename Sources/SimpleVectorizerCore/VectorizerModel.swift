@@ -643,6 +643,14 @@ public enum VectorExportFormat: String, CaseIterable, Identifiable, Codable, Sen
 
 /// SVG and technical report generator for Illustration SVG and AxiDraw plotters.
 public enum SVGExporter {
+    public static func escapeXMLAttribute(_ text: String) -> String {
+        text
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+    }
+
     public static func buildBezierLoopD(
         beziers: [CubicBezierSegment],
         isClosed: Bool = true,
@@ -653,17 +661,31 @@ public enum SVGExporter {
         func mapPt(_ p: VectorPoint) -> VectorPoint {
             transform?.toPage(p) ?? p
         }
+        @inline(__always)
+        func isFinite(_ p: VectorPoint) -> Bool {
+            p.x.isFinite && p.y.isFinite
+        }
         var parts: [String] = []
-        parts.reserveCapacity(beziers.count + 2)
-        let first = mapPt(beziers[0].p0)
-        parts.append(String(format: "M%.2f,%.2f", first.x, first.y))
+        parts.reserveCapacity(beziers.count + 4)
+        var prevEndRaw: VectorPoint? = nil
+        var started = false
         for seg in beziers {
+            let p0 = mapPt(seg.p0)
             let c1 = mapPt(seg.c1)
             let c2 = mapPt(seg.c2)
             let p3 = mapPt(seg.p3)
+            guard isFinite(p0), isFinite(c1), isFinite(c2), isFinite(p3) else { continue }
+            if !started {
+                parts.append(String(format: "M%.2f,%.2f", p0.x, p0.y))
+                started = true
+            } else if let prev = prevEndRaw, prev.distance(to: seg.p0) > 0.5 {
+                if isClosed { parts.append("Z") }
+                parts.append(String(format: "M%.2f,%.2f", p0.x, p0.y))
+            }
             parts.append(String(format: "C%.2f,%.2f,%.2f,%.2f,%.2f,%.2f", c1.x, c1.y, c2.x, c2.y, p3.x, p3.y))
+            prevEndRaw = seg.p3
         }
-        if isClosed { parts.append("Z") }
+        if started && isClosed { parts.append("Z") }
         return parts.joined()
     }
 
@@ -680,13 +702,14 @@ public enum SVGExporter {
             return buildBezierLoopD(beziers: path.beziers, isClosed: path.isClosed, transform: transform)
         }
 
-        guard path.points.count >= 2 else { return "" }
+        let validPoints = path.points.map(mapPt).filter { $0.x.isFinite && $0.y.isFinite }
+        guard validPoints.count >= 2 else { return "" }
         var parts: [String] = []
-        parts.reserveCapacity(path.points.count + 1)
-        let first = mapPt(path.points[0])
+        parts.reserveCapacity(validPoints.count + 1)
+        let first = validPoints[0]
         parts.append(String(format: "M%.2f,%.2f", first.x, first.y))
-        for i in 1..<path.points.count {
-            let p = mapPt(path.points[i])
+        for i in 1..<validPoints.count {
+            let p = validPoints[i]
             parts.append(String(format: "L%.2f,%.2f", p.x, p.y))
         }
         if path.isClosed { parts.append("Z") }
@@ -743,12 +766,13 @@ public enum SVGExporter {
 
         for layer in layers where layer.visible && !layer.paths.isEmpty {
             let strokeColor = (!forPreview && (params.exportBlackStrokes || isIllustration)) ? "#000000" : layer.colorHex
+            let escapedLabel = escapeXMLAttribute(layer.inkscapeLayerLabel)
             if isIllustration {
                 lines.append(
                     String(
                         format: "  <g id=\"calque-%d\" inkscape:groupmode=\"layer\" inkscape:label=\"%@\">",
                         layer.index + 1,
-                        layer.inkscapeLayerLabel
+                        escapedLabel
                     )
                 )
                 for path in layer.paths {
@@ -784,7 +808,7 @@ public enum SVGExporter {
                     String(
                         format: "  <g id=\"stylo-%d\" inkscape:groupmode=\"layer\" inkscape:label=\"%@\" stroke=\"%@\" stroke-width=\"%.2f\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\">",
                         layer.index + 1,
-                        layer.inkscapeLayerLabel,
+                        escapedLabel,
                         strokeColor,
                         strokeWidth
                     )

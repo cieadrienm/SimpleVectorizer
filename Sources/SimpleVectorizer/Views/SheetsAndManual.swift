@@ -76,6 +76,7 @@ struct OSCGuideSheet: View {
             ("/simplevectorizer/hatch", "1 | 0", L("Activer (1) ou désactiver (0) le hachurage des aplats sombres", "Enable (1) or disable (0) dark region hatching")),
             ("/simplevectorizer/open", "\"/chemin/image.png\"", L("Charger et vectoriser un fichier image", "Load and vectorize an image file")),
             ("/simplevectorizer/export", "\"/tmp/tracé.svg\"", L("Exporter le SVG AxiDraw vers un chemin disque", "Export AxiDraw SVG to a disk path")),
+            ("/simplevectorizer/axidraw/plot", "—", L("Lancer, mettre en pause (pause/resume) ou arrêter (stop) le tracé AxiDraw", "Start, pause/resume, or stop AxiDraw plot")),
         ]
     }
 
@@ -120,16 +121,16 @@ struct OSCGuideSheet: View {
                                 Text(addr)
                                     .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                                     .foregroundStyle(Theme.osc.swiftUI)
-                                    .frame(width: 225, alignment: .leading)
+                                    .frame(width: 215, alignment: .leading)
                                 Text(arg)
                                     .font(.system(size: 10.5, design: .monospaced))
                                     .foregroundStyle(Theme.accent.swiftUI)
-                                    .frame(width: 120, alignment: .leading)
+                                    .frame(width: 112, alignment: .leading)
                                 Text(desc)
                                     .font(.system(size: 11))
                                     .foregroundStyle(Theme.textDim.swiftUI)
-                                    .lineLimit(1)
-                                Spacer()
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 4)
                                 Image(systemName: "doc.on.doc")
                                     .font(.system(size: 10))
                                     .foregroundStyle(Theme.textFaint.swiftUI)
@@ -171,7 +172,7 @@ struct OSCGuideSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 760)
+        .frame(width: 820)
         .background(Theme.panel.swiftUI)
         .preferredColorScheme(.dark)
     }
@@ -251,6 +252,12 @@ struct AboutSheet: View {
                                 .background(Capsule().fill(Theme.accent.swiftUI))
                         }
                         .buttonStyle(.plain)
+                        if !AppVersion.current.buildDateLabel.isEmpty {
+                            Text(AppVersion.current.buildDateLabel)
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                .monospacedDigit()
+                                .foregroundStyle(Theme.textFaint.swiftUI)
+                        }
                     }
                     Text(L("Vectoriseur de dessins au trait natif pour traceurs AxiDraw — ligne médiane sub-pixel, Bézier de Schneider & multi-stylos", "Native line-drawing vectorizer for AxiDraw plotters — sub-pixel centerline, Schneider Bézier curves & multi-pen layers"))
                         .font(.system(size: 12, weight: .medium))
@@ -392,11 +399,12 @@ struct ShortcutsSheet: View {
             (L("Affichage & Navigation", "View & Navigation"), [
                 ("⌘1 / ⌘2 / ⌘3", L("Vues Côte à côte, Superposition, Vecteur seul", "Side-by-Side, Overlay, Vector Only views")),
                 ("B / ⌘B", L("Basculer le rendu traits noirs sur fond blanc", "Toggle black strokes on white paper preview")),
-                ("2 doigts / Clic droit", L("Déplacer l'image (trackpad 2 doigts ou clic milieu/droit)", "Pan canvas (2-finger trackpad or middle/right drag)")),
-                ("Pinch / Molette", L("Zoomer autour du curseur (pincement ou molette souris)", "Zoom around cursor (pinch or mouse scroll wheel)")),
+                (L("2 doigts / Clic D", "2-finger / Right"), L("Déplacer l'image (trackpad 2 doigts ou clic milieu/droit)", "Pan canvas (2-finger trackpad or middle/right drag)")),
+                (L("Pinch / Molette", "Pinch / Wheel"), L("Zoomer autour du curseur (pincement ou molette souris)", "Zoom around cursor (pinch or mouse scroll wheel)")),
                 ("⌘K / ⌘T", L("Poignées de Bézier cubiques / Trajets stylo levé (2-opt)", "Cubic Bézier control handles / Pen-up travel moves (2-opt)")),
                 ("⌥⌘S", L("Afficher ou masquer la barre latérale des paramètres", "Show or hide parameters sidebar")),
-                ("Z / ⌘0 / ⌘+ / ⌘-", L("Réinitialiser la vue (100 % animé), zoom avant, zoom arrière", "Reset view (animated 100%), zoom in, zoom out")),
+                ("Z / ⇧Z / F / ⌘0", L("Réinitialiser la vue et cadrer tout (100 % animé)", "Reset view and fit all (animated 100%)")),
+                ("⌘+ / ⌘-", L("Zoom avant, zoom arrière", "Zoom in, zoom out")),
             ]),
         ]
     }
@@ -420,7 +428,8 @@ struct ShortcutsSheet: View {
                                 Text(key)
                                     .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                                     .foregroundStyle(Theme.accent.swiftUI)
-                                    .frame(width: 96, alignment: .leading)
+                                    .lineLimit(1)
+                                    .frame(width: 122, alignment: .leading)
                                 Text(label)
                                     .font(.system(size: 11))
                                     .foregroundStyle(Theme.textDim.swiftUI)
@@ -433,7 +442,7 @@ struct ShortcutsSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 820)
+        .frame(width: 860)
         .background(Theme.panel.swiftUI)
         .preferredColorScheme(.dark)
     }
@@ -589,7 +598,7 @@ struct HelpManualSheet: View {
             numberedStep(
                 number: "1",
                 title: L("Charger une image (⌘O), glisser-déposer ou coller (⌘V)", "Open an image (⌘O), drag-and-drop, or paste (⌘V)"),
-                body: L("SimpleVectorizer accepte les scans et dessins en PNG, JPEG, TIFF ou BMP. Quatre dessins synthétiques de référence sont aussi disponibles dans le menu « Modèles » de la barre haute.", "SimpleVectorizer accepts scans and drawings in PNG, JPEG, TIFF, or BMP. Four reference synthetic drawings are also available in the top bar \"Presets\" menu.")
+                body: L("SimpleVectorizer accepte les scans et dessins en PNG, JPEG, TIFF, BMP ou PDF. Les fichiers récemment ouverts sont accessibles depuis l'écran d'accueil et le menu Fichier > Ouvrir récent.", "SimpleVectorizer accepts scans and drawings in PNG, JPEG, TIFF, BMP, or PDF. Recently opened files are available on the welcome screen and via File > Open Recent.")
             )
             numberedStep(
                 number: "2",
@@ -836,7 +845,7 @@ struct PreferencesView: View {
             Spacer()
         }
         .padding(20)
-        .frame(width: 470, height: 490)
+        .frame(width: 470, height: 520)
         .background(Theme.panel.swiftUI)
         .preferredColorScheme(.dark)
         .onAppear {

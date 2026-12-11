@@ -71,9 +71,10 @@ struct SimpleVectorizerApp: App {
                 .disabled(!model.vectorizer.canRedo)
         }
 
-        CommandGroup(replacing: .pasteboard) {
+        CommandGroup(after: .pasteboard) {
+            Divider()
             Button(L("Coller une image", "Paste Image")) { model.pasteImageFromClipboard() }
-                .keyboardShortcut("v", modifiers: [.command])
+                .keyboardShortcut("v", modifiers: [.command, .shift])
             Button(L("Copier le SVG AxiDraw", "Copy AxiDraw SVG")) { model.copySVGToPasteboard() }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
                 .disabled(model.vectorizer.result == nil)
@@ -86,7 +87,6 @@ struct SimpleVectorizerApp: App {
                 .disabled(model.selectedPathIDs.isEmpty)
             Divider()
             Button(L("Supprimer les traits sélectionnés", "Delete Selected Strokes")) { model.deleteSelectedPaths() }
-                .keyboardShortcut(.delete, modifiers: [])
                 .disabled(model.selectedPathIDs.isEmpty)
             Button(L("Simplifier les traits sélectionnés", "Simplify Selected Strokes")) { model.simplifySelectedPaths() }
                 .disabled(model.selectedPathIDs.isEmpty)
@@ -181,7 +181,7 @@ struct SimpleVectorizerApp: App {
             }
             .keyboardShortcut("s", modifiers: [.command, .option])
             Divider()
-            Button(L("Taille réelle (100 %)", "Actual Size (100%)")) { model.resetZoom() }
+            Button(L("Réinitialiser la vue (100 %)", "Reset View (100%)")) { model.resetZoom(animated: true) }
                 .keyboardShortcut("0", modifiers: [.command])
             Button(L("Zoom avant", "Zoom In")) { model.zoomIn() }
                 .keyboardShortcut("+", modifiers: [.command])

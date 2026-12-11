@@ -238,6 +238,7 @@ struct Chip: View {
                     .fill(filled ? tint : tint.opacity(0.14))
             )
             .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
     }
 }
 

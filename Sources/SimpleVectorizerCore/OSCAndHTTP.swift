@@ -17,7 +17,7 @@ public enum OSCCodec {
             switch self {
             case .bool(let b): return b
             case .int(let i): return i != 0
-            case .float(let f): return f != 0
+            case .float(let f): return f.isFinite ? (f != 0) : nil
             case .string(let s):
                 switch s.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) {
                 case "1", "true", "on", "yes", "oui": return true
@@ -30,16 +30,20 @@ public enum OSCCodec {
         public var doubleValue: Double? {
             switch self {
             case .int(let i): return Double(i)
-            case .float(let f): return Double(f)
+            case .float(let f): return f.isFinite ? Double(f) : nil
             case .bool(let b): return b ? 1.0 : 0.0
-            case .string(let s): return Double(s.replacingOccurrences(of: ",", with: "."))
+            case .string(let s):
+                guard let parsed = Double(s.replacingOccurrences(of: ",", with: ".")), parsed.isFinite else { return nil }
+                return parsed
             }
         }
 
         public var intValue: Int? {
             switch self {
             case .int(let i): return Int(i)
-            case .float(let f): return Int(f.rounded())
+            case .float(let f):
+                guard f.isFinite, f >= Float(Int32.min), f <= Float(Int32.max) else { return nil }
+                return Int(f.rounded())
             case .bool(let b): return b ? 1 : 0
             case .string(let s): return Int(s)
             }

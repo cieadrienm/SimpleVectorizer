@@ -108,7 +108,8 @@ public final class SimpleVectorizerMCPServer {
             return textResult(try call("POST", "/export", body: args))
         case "simplevectorizer_snapshot":
             let view = (args["view"] as? String) ?? ""
-            let suffix = view.isEmpty ? "" : "?view=\(view)"
+            let encoded = view.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? view
+            let suffix = view.isEmpty ? "" : "?view=\(encoded)"
             let response = try call("GET", "/snapshot.png" + suffix)
             return imageResult(response, caption: "Snapshot of the SimpleVectorizer window.")
         default:

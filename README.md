@@ -72,7 +72,7 @@ SimpleVectorizer --snapshot /tmp/preview.png --view split --lang fr
 
 - **OSC (UDP)** : écoute sur `0.0.0.0:9140`, retour d'état sur `127.0.0.1:9141` (`/simplevectorizer/algorithm`, `/simplevectorizer/threshold`, `/simplevectorizer/smoothing`, `/simplevectorizer/tolerance`, `/simplevectorizer/pens`, `/simplevectorizer/paper`, `/simplevectorizer/preset`, `/simplevectorizer/export`, `/simplevectorizer/axidraw/plot`, `pause`, `resume`, `stop`, `penup`, `pendown`, `home`, `unlock`).
 - **HTTP `/v1` (JSON)** : serveur local sur `http://127.0.0.1:17940/v1` (`/v1/state`, `/v1/params`, `/v1/open`, `/v1/export`, `/v1/svg`, `/v1/axidraw`, `/v1/snapshot.png`).
-- **Serveur MCP embarqué** : `SimpleVectorizer.app/Contents/MacOS/simplevectorizer-mcp` (13 outils MCP sur `stdio` JSON-RPC 2.0).
+- **Serveur MCP embarqué** : `SimpleVectorizer.app/Contents/MacOS/simplevectorizer-mcp` (6 outils MCP sur `stdio` JSON-RPC 2.0).
 
 ---
 

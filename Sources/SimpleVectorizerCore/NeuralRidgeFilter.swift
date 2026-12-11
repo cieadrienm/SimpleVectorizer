@@ -714,14 +714,16 @@ public enum NeuralRidgeFilter {
                     n1 = mag[row + x - 1]
                     n2 = mag[row + x + 1]
                 case 1:
-                    n1 = mag[(y - 1) * w + x + 1]
-                    n2 = mag[(y + 1) * w + x - 1]
+                    // 45° in image coordinates (+x right, +y down): gradient runs along (-1,-1) <-> (+1,+1)
+                    n1 = mag[(y - 1) * w + x - 1]
+                    n2 = mag[(y + 1) * w + x + 1]
                 case 2:
                     n1 = mag[(y - 1) * w + x]
                     n2 = mag[(y + 1) * w + x]
                 default:
-                    n1 = mag[(y - 1) * w + x - 1]
-                    n2 = mag[(y + 1) * w + x + 1]
+                    // 135° in image coordinates: gradient runs along (+1,-1) <-> (-1,+1)
+                    n1 = mag[(y - 1) * w + x + 1]
+                    n2 = mag[(y + 1) * w + x - 1]
                 }
                 if m >= n1 && m >= n2 {
                     if m >= highT {

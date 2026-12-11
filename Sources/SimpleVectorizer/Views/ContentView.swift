@@ -16,14 +16,19 @@ struct ContentView: View {
 
             HStack(spacing: 0) {
                 if model.showSidebar {
-                    ParameterSidebarView(model: model)
-                        .frame(width: ParameterSidebarView.sidebarWidth)
-                    Rectangle().fill(Theme.separator.swiftUI).frame(width: 1)
+                    HStack(spacing: 0) {
+                        ParameterSidebarView(model: model)
+                            .frame(width: ParameterSidebarView.sidebarWidth)
+                        Rectangle().fill(Theme.separator.swiftUI).frame(width: 1)
+                    }
+                    .transition(.move(edge: .leading).combined(with: .opacity))
                 }
 
                 CanvasViewportView(model: model, isDropTargeted: $isDropTargeted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .clipped()
+            .animation(.spring(duration: 0.22, bounce: 0.0), value: model.showSidebar)
 
             StatusBar(model: model)
         }

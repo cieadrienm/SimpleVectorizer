@@ -128,17 +128,29 @@ struct VectorRenderCache: Sendable {
                 }
 
                 if !vp.outlineBeziers.isEmpty {
-                    let rp0 = CGPoint(x: vp.outlineBeziers[0].p0.x, y: vp.outlineBeziers[0].p0.y)
-                    singleRibbon.move(to: rp0)
-                    includePt(rp0)
+                    var prevEnd: VectorPoint? = nil
+                    var started = false
                     for seg in vp.outlineBeziers {
+                        let p0 = CGPoint(x: seg.p0.x, y: seg.p0.y)
                         let c1 = CGPoint(x: seg.c1.x, y: seg.c1.y)
                         let c2 = CGPoint(x: seg.c2.x, y: seg.c2.y)
                         let p3 = CGPoint(x: seg.p3.x, y: seg.p3.y)
+                        if !started {
+                            singleRibbon.move(to: p0)
+                            includePt(p0)
+                            started = true
+                        } else if let prev = prevEnd, prev.distance(to: seg.p0) > 0.5 {
+                            singleRibbon.closeSubpath()
+                            singleRibbon.move(to: p0)
+                            includePt(p0)
+                        }
                         singleRibbon.addCurve(to: p3, control1: c1, control2: c2)
+                        includePt(c1)
+                        includePt(c2)
                         includePt(p3)
+                        prevEnd = seg.p3
                     }
-                    singleRibbon.closeSubpath()
+                    if started { singleRibbon.closeSubpath() }
                 }
 
                 let bbox: CGRect
@@ -532,7 +544,7 @@ final class VectorizerController {
     @discardableResult
     func deletePaths(ids: Set<Int>) -> Int {
         guard !ids.isEmpty, var layers = result?.layers else { return 0 }
-        recordUndoSnapshot()
+        let snapshot = layers
         var removed = 0
         for i in layers.indices {
             let before = layers[i].paths.count
@@ -540,6 +552,9 @@ final class VectorizerController {
             removed += (before - layers[i].paths.count)
         }
         if removed > 0 {
+            undoStack.append(snapshot)
+            if undoStack.count > 40 { undoStack.removeFirst() }
+            redoStack.removeAll()
             commitEditedLayers(layers)
         }
         return removed
@@ -547,7 +562,7 @@ final class VectorizerController {
 
     func assignPathsToPen(ids: Set<Int>, targetPenIndex: Int) {
         guard !ids.isEmpty, var layers = result?.layers, layers.indices.contains(targetPenIndex) else { return }
-        recordUndoSnapshot()
+        let snapshot = layers
         var moved: [VectorPath] = []
         for i in layers.indices where i != targetPenIndex {
             let matching = layers[i].paths.filter { ids.contains($0.id) }
@@ -560,6 +575,9 @@ final class VectorizerController {
             }
         }
         guard !moved.isEmpty else { return }
+        undoStack.append(snapshot)
+        if undoStack.count > 40 { undoStack.removeFirst() }
+        redoStack.removeAll()
         layers[targetPenIndex].paths.append(contentsOf: moved)
         commitEditedLayers(layers, reoptimizeTour: params.optimize2Opt)
     }
@@ -571,9 +589,14 @@ final class VectorizerController {
         for i in layers.indices {
             for j in layers[i].paths.indices where ids.contains(layers[i].paths[j].id) {
                 var p = layers[i].paths[j]
-                let simplified = BezierAndPlotterOptimizer.simplifyRDP(p.points, epsilon: strongerEps)
+                let (simplified, simplifiedRadii) = BezierAndPlotterOptimizer.simplifyRDPWithRadii(
+                    p.points,
+                    radii: p.pointRadiiPx,
+                    epsilon: strongerEps
+                )
                 if simplified.count >= 2 {
                     p.points = simplified
+                    p.pointRadiiPx = simplifiedRadii
                     layers[i].paths[j] = VectorizationEngine.refitPath(p, params: params)
                 }
             }
@@ -610,7 +633,14 @@ final class VectorizerController {
             layers[i].paths.removeAll { ids.contains($0.id) }
         }
 
+        func radiiFor(_ path: VectorPath) -> [Double] {
+            path.pointRadiiPx.count == path.points.count
+                ? path.pointRadiiPx
+                : [Double](repeating: path.strokeRadiusPx, count: path.points.count)
+        }
+
         var combinedPts = extracted[0].path.points
+        var combinedRadii = radiiFor(extracted[0].path)
         var remaining = Array(extracted.dropFirst().map(\.path))
         while !remaining.isEmpty {
             let curStart = combinedPts.first!
@@ -632,11 +662,15 @@ final class VectorizerController {
             }
 
             let chosen = remaining.remove(at: bestIdx)
+            let chosenRadii = radiiFor(chosen)
             let pts = reverseCandidate ? Array(chosen.points.reversed()) : chosen.points
+            let rads = reverseCandidate ? Array(chosenRadii.reversed()) : chosenRadii
             if attachAtEnd {
                 combinedPts.append(contentsOf: pts)
+                combinedRadii.append(contentsOf: rads)
             } else {
                 combinedPts = pts + combinedPts
+                combinedRadii = rads + combinedRadii
             }
         }
 
@@ -647,6 +681,7 @@ final class VectorizerController {
             points: combinedPts,
             beziers: [],
             strokeRadiusPx: extracted[0].path.strokeRadiusPx,
+            pointRadiiPx: combinedRadii,
             isClosed: false,
             isHatch: false
         )
@@ -667,14 +702,17 @@ final class VectorizerController {
                 recordUndoSnapshot()
                 let ptsA = Array(orig.points[0...vertexIdx])
                 let ptsB = Array(orig.points[vertexIdx..<orig.points.count])
+                let hasRadii = (orig.pointRadiiPx.count == orig.points.count)
+                let radA = hasRadii ? Array(orig.pointRadiiPx[0...vertexIdx]) : []
+                let radB = hasRadii ? Array(orig.pointRadiiPx[vertexIdx..<orig.pointRadiiPx.count]) : []
                 let idA = orig.id
                 let idB = nextAvailablePathID(in: layers)
                 let pathA = VectorizationEngine.refitPath(
-                    VectorPath(id: idA, penIndex: i, points: ptsA, strokeRadiusPx: orig.strokeRadiusPx),
+                    VectorPath(id: idA, penIndex: i, points: ptsA, strokeRadiusPx: orig.strokeRadiusPx, pointRadiiPx: radA),
                     params: params
                 )
                 let pathB = VectorizationEngine.refitPath(
-                    VectorPath(id: idB, penIndex: i, points: ptsB, strokeRadiusPx: orig.strokeRadiusPx),
+                    VectorPath(id: idB, penIndex: i, points: ptsB, strokeRadiusPx: orig.strokeRadiusPx, pointRadiiPx: radB),
                     params: params
                 )
                 layers[i].paths.replaceSubrange(j...j, with: [pathA, pathB])
@@ -687,18 +725,20 @@ final class VectorizerController {
 
     func translatePaths(ids: Set<Int>, dxPx: Double, dyPx: Double) {
         guard !ids.isEmpty, var layers = result?.layers else { return }
+        let shiftSegment: (CubicBezierSegment) -> CubicBezierSegment = { seg in
+            CubicBezierSegment(
+                p0: VectorPoint(x: seg.p0.x + dxPx, y: seg.p0.y + dyPx),
+                c1: VectorPoint(x: seg.c1.x + dxPx, y: seg.c1.y + dyPx),
+                c2: VectorPoint(x: seg.c2.x + dxPx, y: seg.c2.y + dyPx),
+                p3: VectorPoint(x: seg.p3.x + dxPx, y: seg.p3.y + dyPx)
+            )
+        }
         for i in layers.indices {
             for j in layers[i].paths.indices where ids.contains(layers[i].paths[j].id) {
                 var p = layers[i].paths[j]
                 p.points = p.points.map { VectorPoint(x: $0.x + dxPx, y: $0.y + dyPx) }
-                p.beziers = p.beziers.map {
-                    CubicBezierSegment(
-                        p0: VectorPoint(x: $0.p0.x + dxPx, y: $0.p0.y + dyPx),
-                        c1: VectorPoint(x: $0.c1.x + dxPx, y: $0.c1.y + dyPx),
-                        c2: VectorPoint(x: $0.c2.x + dxPx, y: $0.c2.y + dyPx),
-                        p3: VectorPoint(x: $0.p3.x + dxPx, y: $0.p3.y + dyPx)
-                    )
-                }
+                p.beziers = p.beziers.map(shiftSegment)
+                p.outlineBeziers = p.outlineBeziers.map(shiftSegment)
                 layers[i].paths[j] = p
             }
         }
@@ -739,11 +779,11 @@ final class VectorizerController {
 
     @discardableResult
     func addFreehandPath(points: [VectorPoint], penIndex: Int) -> Int? {
-        guard points.count >= 2, var layers = result?.layers else { return nil }
-        recordUndoSnapshot()
+        guard points.count >= 2, var layers = result?.layers, !layers.isEmpty else { return nil }
         let targetPen = max(0, min(layers.count - 1, penIndex))
         let simplified = BezierAndPlotterOptimizer.simplifyRDP(points, epsilon: max(0.6, params.rdpTolerance))
         guard simplified.count >= 2 else { return nil }
+        recordUndoSnapshot()
         let newID = nextAvailablePathID(in: layers)
         let raw = VectorPath(
             id: newID,
@@ -982,10 +1022,44 @@ final class VectorizerController {
 
     nonisolated private func handleHTTPConnection(_ fd: Int32) {
         defer { Darwin.close(fd) }
-        var buf = [UInt8](repeating: 0, count: 32768)
-        let n = Darwin.recv(fd, &buf, buf.count, 0)
-        guard n > 0 else { return }
-        let requestText = String(decoding: buf[0..<n], as: UTF8.self)
+        var recvTV = timeval(tv_sec: 2, tv_usec: 0)
+        _ = withUnsafePointer(to: &recvTV) { ptr in
+            Darwin.setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, ptr, socklen_t(MemoryLayout<timeval>.size))
+        }
+        var sendTV = timeval(tv_sec: 5, tv_usec: 0)
+        _ = withUnsafePointer(to: &sendTV) { ptr in
+            Darwin.setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, ptr, socklen_t(MemoryLayout<timeval>.size))
+        }
+
+        // Loop recv until headers + full Content-Length body arrive (handles split TCP packets).
+        var rawRequest = Data()
+        var buf = [UInt8](repeating: 0, count: 16384)
+        let maxRequestBytes = 16 * 1024 * 1024
+        let headerSep = Data("\r\n\r\n".utf8)
+        var headerEndOffset: Int? = nil
+        var expectedBodyBytes = 0
+
+        while rawRequest.count < maxRequestBytes {
+            let n = Darwin.recv(fd, &buf, buf.count, 0)
+            if n <= 0 { break }
+            rawRequest.append(contentsOf: buf[0..<n])
+            if headerEndOffset == nil, let sepRange = rawRequest.range(of: headerSep) {
+                headerEndOffset = sepRange.upperBound
+                let headerText = String(decoding: rawRequest[..<sepRange.lowerBound], as: UTF8.self)
+                for line in headerText.split(whereSeparator: \.isNewline) {
+                    let kv = line.split(separator: ":", maxSplits: 1)
+                    if kv.count == 2 && kv[0].trimmingCharacters(in: .whitespaces).lowercased() == "content-length" {
+                        expectedBodyBytes = max(0, Int(kv[1].trimmingCharacters(in: .whitespaces)) ?? 0)
+                    }
+                }
+            }
+            if let endOff = headerEndOffset, rawRequest.count - endOff >= expectedBodyBytes {
+                break
+            }
+        }
+        guard !rawRequest.isEmpty else { return }
+
+        let requestText = String(decoding: rawRequest, as: UTF8.self)
         let firstLine = requestText.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
         let tokens = firstLine.split(separator: " ").map(String.init)
         guard tokens.count >= 2 else { return }
@@ -996,10 +1070,9 @@ final class VectorizerController {
         let query = pathParts.count > 1 ? String(pathParts[1]) : ""
 
         var jsonArgs: [String: Any] = [:]
-        if let bodyRange = requestText.range(of: "\r\n\r\n") {
-            let bodyStr = String(requestText[bodyRange.upperBound...])
-            if let data = bodyStr.data(using: .utf8),
-               let parsed = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+        if let endOff = headerEndOffset, endOff < rawRequest.count {
+            let bodyData = rawRequest[endOff..<rawRequest.count]
+            if let parsed = (try? JSONSerialization.jsonObject(with: bodyData)) as? [String: Any] {
                 jsonArgs = parsed
             }
         }
@@ -1028,11 +1101,29 @@ final class VectorizerController {
         let body = box.get()
         let code = statusBox.get()
         let ctype = contentTypeBox.get()
-        let header = "HTTP/1.1 \(code) \(code == 200 ? "OK" : "Bad Request")\r\nContent-Type: \(ctype)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+        let reason: String
+        switch code {
+        case 200: reason = "OK"
+        case 404: reason = "Not Found"
+        case 500: reason = "Internal Server Error"
+        default: reason = "Bad Request"
+        }
+        let header = "HTTP/1.1 \(code) \(reason)\r\nContent-Type: \(ctype)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
         var response = Data(header.utf8)
         response.append(body)
-        _ = response.withUnsafeBytes { ptr in
-            Darwin.send(fd, ptr.baseAddress!, response.count, 0)
+        response.withUnsafeBytes { ptr in
+            guard let base = ptr.baseAddress else { return }
+            var sent = 0
+            while sent < response.count {
+                let written = Darwin.send(fd, base.advanced(by: sent), response.count - sent, 0)
+                if written > 0 {
+                    sent += written
+                } else if written < 0 && errno == EINTR {
+                    continue
+                } else {
+                    break
+                }
+            }
         }
     }
 
@@ -1136,7 +1227,9 @@ final class VectorizerController {
                 snapModel.vectorizer.displayNSImage = self.displayNSImage
                 snapModel.vectorizer.sourceTitle = self.sourceTitle
                 snapModel.vectorizer.params = self.params
+                snapModel.vectorizer.layerVisibility = self.layerVisibility
                 snapModel.vectorizer.result = self.result
+                snapModel.vectorizer.renderCache = self.renderCache ?? self.result.map { VectorRenderCache.build(from: $0) }
             } else {
                 snapModel.vectorizer.loadPreset(.portrait, runSynchronously: true)
             }
@@ -1266,6 +1359,15 @@ final class VectorizerController {
     }
 
     func applyJSONParams(_ args: [String: Any]) {
+        if let s = args["outputMode"] as? String, let mode = VectorOutputMode(rawValue: s.lowercased()) {
+            params.outputMode = mode
+        }
+        if let s = args["illustrationStrokeStyle"] as? String, let style = IllustrationStrokeStyle(rawValue: s.lowercased()) {
+            params.illustrationStrokeStyle = style
+        }
+        if let v = (args["strokeWidthScale"] as? Double) ?? (args["strokeWidthScale"] as? Int).map(Double.init) {
+            params.strokeWidthScale = max(0.3, min(2.5, v))
+        }
         if let s = args["algorithm"] as? String, let alg = VectorAlgorithm(rawValue: s) {
             params.algorithm = alg
         }

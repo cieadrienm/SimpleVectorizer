@@ -125,9 +125,11 @@ public struct AxiDrawCompiledJob: Sendable {
 
         func clampMM(_ ptPx: VectorPoint) -> VectorPoint {
             let mm = transform.toPage(ptPx)
+            let safeX = mm.x.isFinite ? mm.x : 0.0
+            let safeY = mm.y.isFinite ? mm.y : 0.0
             return VectorPoint(
-                x: max(0.0, min(maxW, mm.x)),
-                y: max(0.0, min(maxH, mm.y))
+                x: max(0.0, min(maxW, safeX)),
+                y: max(0.0, min(maxH, safeY))
             )
         }
 
@@ -286,9 +288,16 @@ public struct AxiDrawCompiledJob: Sendable {
                     out.append(pt)
                 }
             }
+            if vp.isClosed, let first = out.first, let last = out.last, first.distance(to: last) > 0.05 {
+                out.append(first)
+            }
             return out
         } else {
-            return vp.points.map(clampMM)
+            var out = vp.points.map(clampMM)
+            if vp.isClosed, let first = out.first, let last = out.last, first.distance(to: last) > 0.05 {
+                out.append(first)
+            }
+            return out
         }
     }
 }
@@ -434,18 +443,34 @@ public final class EBBSerialTransport: @unchecked Sendable {
         while CFAbsoluteTimeGetCurrent() < deadline {
             let remainingMs = max(10, Int((deadline - CFAbsoluteTimeGetCurrent()) * 1000.0))
             let pr = Darwin.poll(&pfd, 1, Int32(min(50, remainingMs)))
-            if pr > 0 && (pfd.revents & Int16(POLLIN)) != 0 {
-                var byte: UInt8 = 0
-                let n = Darwin.read(fd, &byte, 1)
-                if n == 1 {
-                    buffer.append(byte)
-                    if byte == 0x0A { // '\n'
+            if pr > 0 {
+                if (pfd.revents & Int16(POLLERR | POLLHUP | POLLNVAL)) != 0 && (pfd.revents & Int16(POLLIN)) == 0 {
+                    throw NSError(
+                        domain: "EBBSerialTransport",
+                        code: -3,
+                        userInfo: [NSLocalizedDescriptionKey: L("AxiDraw déconnecté pendant le transfert USB", "AxiDraw disconnected during USB transfer")]
+                    )
+                }
+                if (pfd.revents & Int16(POLLIN)) != 0 {
+                    var byte: UInt8 = 0
+                    let n = Darwin.read(fd, &byte, 1)
+                    if n == 1 {
+                        buffer.append(byte)
+                        if byte == 0x0A { // '\n'
+                            break
+                        }
+                    } else if n <= 0 {
                         break
                     }
-                } else if n <= 0 {
-                    break
                 }
             }
+        }
+        guard !buffer.isEmpty else {
+            throw NSError(
+                domain: "EBBSerialTransport",
+                code: -4,
+                userInfo: [NSLocalizedDescriptionKey: L("Délai dépassé : aucune réponse de la carte AxiDraw", "Timeout: no response from AxiDraw EBB board")]
+            )
         }
         return String(decoding: buffer, as: UTF8.self)
     }

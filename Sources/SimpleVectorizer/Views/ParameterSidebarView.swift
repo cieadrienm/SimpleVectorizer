@@ -179,10 +179,14 @@ struct ParameterSidebarView: View {
                             Text(alg.label)
                                 .font(.system(size: 11.5, weight: active ? .semibold : .regular))
                                 .foregroundStyle(active ? Theme.text.swiftUI : Theme.textDim.swiftUI)
-                            Spacer(minLength: 0)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                            Spacer(minLength: 4)
                             Text(alg.shortBadge)
                                 .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
                                 .foregroundStyle(active ? Theme.accent.swiftUI : Theme.textFaint.swiftUI)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                         .padding(.horizontal, 9)
                         .padding(.vertical, 6)
@@ -555,7 +559,7 @@ struct ParameterSidebarView: View {
                         .foregroundStyle(Theme.textFaint.swiftUI)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    Text("\(vec.params.penCount) stylo\(vec.params.penCount > 1 ? "s" : "") · \(vec.params.paperFormat.shortLabel)")
+                    Text(L("\(vec.params.penCount) stylo\(vec.params.penCount > 1 ? "s" : "")", "\(vec.params.penCount) pen\(vec.params.penCount > 1 ? "s" : "")") + " · \(vec.params.paperFormat.shortLabel)")
                         .font(.system(size: 9.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(Theme.textDim.swiftUI)
                         .lineLimit(1)
@@ -740,10 +744,10 @@ struct ParameterSidebarView: View {
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(Theme.standby.swiftUI)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(L("Insérez \(penName) (\(Format.decimal(widthMM, digits: 1)) mm)", "Insert \(penName) (\(Format.decimal(widthMM, digits: 1)) mm)"))
+                        Text(L("Insérer \(penName) (\(Format.decimal(widthMM, digits: 1)) mm)", "Insert \(penName) (\(Format.decimal(widthMM, digits: 1)) mm)"))
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(Theme.text.swiftUI)
-                        Text(L("La tête est revenue en (0, 0). Changez de stylo puis cliquez sur Reprendre.", "Carriage is at (0, 0). Swap pen and click Resume."))
+                        Text(L("La tête est revenue en (0, 0). Changer de stylo puis cliquer sur Reprendre.", "Carriage is at (0, 0). Swap pen and click Resume."))
                             .font(.system(size: 10))
                             .foregroundStyle(Theme.textDim.swiftUI)
                     }
@@ -990,7 +994,7 @@ struct ParameterSidebarView: View {
 
             Spacer(minLength: 4)
 
-            Text("\(layer.paths.count) ch.")
+            Text(L("\(layer.paths.count) ch.", "\(layer.paths.count) p."))
                 .font(.system(size: 10, design: .monospaced).monospacedDigit())
                 .foregroundStyle(Theme.textDim.swiftUI)
 

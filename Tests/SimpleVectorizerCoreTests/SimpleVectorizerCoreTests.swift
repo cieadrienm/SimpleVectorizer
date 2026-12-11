@@ -140,4 +140,160 @@ struct SimpleVectorizerCoreTests {
         #expect(rel.version == "1.2.0")
         #expect(rel.build == 12)
     }
+
+    @Test("Hatch generator preserves run start point and does not drop narrow interior bars")
+    func testHatchGeneratorPreservesStartPoint() {
+        let w = 40
+        let h = 40
+        var luma = [Float](repeating: 255.0, count: w * h)
+        // Bar x in [12..23] (width 12): interior with EDT >= 2.8 is x in [15..20] (span = 5.0 px).
+        // Sampling at 1.5 px steps produces 4 samples spanning 4.5 px (>= 4.0 px).
+        // With the 2nd-sample overwrite bug, the 1st sample is dropped, leaving span 3.0 px (< 4.0 px) -> 0 hatches!
+        for y in 8...31 {
+            for x in 12...23 {
+                luma[y * w + x] = 0.0
+            }
+        }
+        var params = VectorizerParams()
+        params.adaptiveThreshold = false
+        params.blurRadius = 0.0
+        params.threshold = 128
+        params.algorithm = .skeletonize
+        let fields = NeuralRidgeFilter.preprocess(image: RasterImage(width: w, height: h, luma: luma), params: params)
+        let hatches = BezierAndPlotterOptimizer.generateHatchPaths(
+            fields: fields,
+            spacingPx: 4.0,
+            angleDeg: 0.0,
+            crossHatch: false
+        )
+        #expect(!hatches.isEmpty)
+        let minStartX = hatches.flatMap { [$0.first!.x, $0.last!.x] }.min() ?? 999
+        #expect(minStartX <= 16.0)
+    }
+
+    @Test("AxiDraw job compiler closes closed contours so the plotter completes loops")
+    func testAxiDrawClosesClosedPaths() {
+        // Open-vertex list marked isClosed = true where last point != first point
+        let square = VectorPath(
+            id: 1,
+            penIndex: 0,
+            points: [
+                VectorPoint(x: 10, y: 10),
+                VectorPoint(x: 90, y: 10),
+                VectorPoint(x: 90, y: 90),
+                VectorPoint(x: 10, y: 90),
+            ],
+            beziers: [],
+            isClosed: true
+        )
+        let layer = PenLayer(index: 0, paths: [square])
+        var params = VectorizerParams()
+        params.paperFormat = .original
+        let transform = PageTransform(imageWidth: 100, imageHeight: 100, params: params)
+        let res = VectorizationResult(layers: [layer], pageTransform: transform, metrics: PlotterMetrics(), svgPreview: "", svgAxiDraw: "")
+        let job = AxiDrawCompiledJob.compile(result: res, config: AxiDrawConfig())
+        let penDownMoves = job.steps.compactMap { step -> VectorPoint? in
+            if case let .moveXY(target, penDown, _) = step, penDown { return target }
+            return nil
+        }
+        #expect(penDownMoves.count == 4)
+        if let lastDraw = penDownMoves.last {
+            let expectedStart = transform.toPage(VectorPoint(x: 10, y: 10))
+            #expect(lastDraw.distance(to: expectedStart) < 0.1)
+        }
+    }
+
+    @Test("Canny NMS suppresses perpendicular to 45-degree diagonal edge, keeping a clean thin diagonal")
+    func testCannyDiagonalNMS() {
+        let w = 48
+        let h = 48
+        // Step edge along y = x (top-right dark, bottom-left light): gradient points at 45° (dx > 0, dy > 0) or 225°
+        var luma = [Float](repeating: 255.0, count: w * h)
+        for y in 0..<h {
+            for x in 0..<w where x + y > w {
+                luma[y * w + x] = 0.0
+            }
+        }
+        let img = RasterImage(width: w, height: h, luma: luma)
+        var params = VectorizerParams()
+        params.threshold = 80
+        params.blurRadius = 1.0
+        let skel = NeuralRidgeFilter.extractCannySkeleton(image: img, params: params)
+        // Count pixels near the diagonal x + y == w in the interior [10..<38]
+        var diagHits = 0
+        for y in 10..<38 {
+            let xCenter = w - y
+            var foundRow = false
+            for dx in -2...2 {
+                let x = xCenter + dx
+                if x >= 0 && x < w && skel[y * w + x] != 0 {
+                    foundRow = true
+                }
+            }
+            if foundRow { diagHits += 1 }
+        }
+        // A clean continuous diagonal edge should be detected on almost every row (>= 24 of 28 rows)
+        #expect(diagHits >= 24)
+    }
+
+    @Test("Closed variable-width ribbon produces two clean opposite-winding subpaths without end-cap seam artifacts")
+    func testClosedVariableWidthRibbonSubpaths() {
+        // Circle of radius 40 centered at (100, 100)
+        var pts: [VectorPoint] = []
+        var radii: [Double] = []
+        let steps = 32
+        for i in 0...steps {
+            let a = Double(i) / Double(steps) * 2.0 * .pi
+            pts.append(VectorPoint(x: 100.0 + 40.0 * cos(a), y: 100.0 + 40.0 * sin(a)))
+            radii.append(3.0 + 1.5 * sin(a))
+        }
+        let beziers = BezierAndPlotterOptimizer.fitCubicBeziers(points: pts, smoothing: 0.65, cornerAngleDeg: 45)
+        let ribbon = BezierAndPlotterOptimizer.buildVariableWidthRibbon(
+            points: pts,
+            pointRadiiPx: radii,
+            beziers: beziers,
+            defaultRadiusPx: 3.0,
+            scale: 1.0,
+            isClosed: true
+        )
+        #expect(!ribbon.isEmpty)
+        let d = SVGExporter.buildBezierLoopD(beziers: ribbon, isClosed: true)
+        // A closed hollow ribbon must have two distinct closed subpaths ("M...Z" for outer loop and "M...Z" for inner loop)
+        let moveCount = d.filter { $0 == "M" }.count
+        let closeCount = d.filter { $0 == "Z" }.count
+        #expect(moveCount == 2)
+        #expect(closeCount == 2)
+    }
+
+    @Test("SVG exporter escapes XML special characters in layer names")
+    func testSVGExporterXMLEscaping() {
+        let p = VectorPath(id: 1, penIndex: 0, points: [VectorPoint(x: 10, y: 10), VectorPoint(x: 50, y: 50)])
+        let layer = PenLayer(index: 0, name: "Stylo <A&B> \"1\"", widthMM: 0.5, paths: [p])
+        var params = VectorizerParams()
+        params.outputMode = .axidraw
+        let transform = PageTransform(imageWidth: 100, imageHeight: 100, params: params)
+        let svg = SVGExporter.generateSVG(layers: [layer], transform: transform, metrics: PlotterMetrics(), params: params, forPreview: false)
+        #expect(svg.contains("Stylo &lt;A&amp;B&gt; &quot;1&quot;"))
+        #expect(!svg.contains("inkscape:label=\"1 - Stylo <A&B>"))
+    }
+
+    @Test("OSCCodec guards NaN/Inf floats and SimpleUpdater supports SemVer pre-releases")
+    func testOSCNaNGuardAndUpdaterPreReleaseSemVer() {
+        #expect(OSCCodec.Value.float(.nan).intValue == nil)
+        #expect(OSCCodec.Value.float(.infinity).intValue == nil)
+        #expect(OSCCodec.Value.float(.nan).doubleValue == nil)
+        #expect(OSCCodec.Value.float(.nan).boolValue == nil)
+
+        #expect(SimpleUpdater.isNewer(candidateVersion: "1.0.0", thanVersion: "1.0.0-beta.1"))
+        #expect(!SimpleUpdater.isNewer(candidateVersion: "1.0.0-beta.1", thanVersion: "1.0.0"))
+        #expect(SimpleUpdater.isNewer(candidateVersion: "1.0.0-beta.2", thanVersion: "1.0.0-beta.1"))
+        #expect(SimpleUpdater.isNewer(candidateVersion: "1.0.0-rc.1", thanVersion: "1.0.0-beta.9"))
+
+        let swap = SimpleUpdater.makeSwapScript()
+        #expect(swap.contains("set -eu"))
+        #expect(swap.contains("BACKUP="))
+        #expect(swap.contains("mv \"$DEST\" \"$BACKUP\""))
+        #expect(swap.contains("mv \"$BACKUP\" \"$DEST\""))
+        #expect(!swap.contains("rm -rf \"$DEST\""))
+    }
 }
